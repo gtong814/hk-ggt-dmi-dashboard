@@ -164,6 +164,7 @@ def calc_dmi_and_signals(df, length=14, sell_days=3):
         buy_res = {
             "signal_date": df.index[pos].strftime("%Y-%m-%d"),
             "days_ago": int(days_ago),
+            "buy_price": round(float(close[pos]), 3),  # 買入訊號當日收市價
             "buy_low": round(ref_low, 3),
             "status": status,
             **base_metrics,
@@ -178,9 +179,10 @@ def calc_dmi_and_signals(df, length=14, sell_days=3):
         sell_res = {
             "signal_date": df.index[pos].strftime("%Y-%m-%d"),
             "buy_date": df.index[b_idx].strftime("%Y-%m-%d") if b_idx >= 0 else "-",
+            "buy_price": round(float(close[b_idx]), 3) if b_idx >= 0 else 0.0,
             "days_ago": int(days_ago),
             "buy_low": round(float(sell_ref_low[pos]), 3),
-            "break_low": round(float(close[pos]), 3),  # 跌穿當日收市價
+            "break_low": round(float(close[pos]), 3),
             **base_metrics,
         }
 
