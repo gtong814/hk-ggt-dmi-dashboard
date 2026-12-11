@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通 DMI (+DI陽燭買入 / 3日跌穿賣出) 雷達</title>
+  <title>港股通 DMI (+DI陽燭買入 / 3日收市跌穿賣出) 雷達</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -27,7 +27,7 @@
     .kpi { background: var(--card); padding: 16px; border-radius: 10px; border: 1px solid var(--border); }
     .kpi-label { color: var(--muted); font-size: 0.85rem; }
     .kpi-val { font-size: 1.6rem; font-weight: 700; margin-top: 4px; }
-    .tabs { display: flex; gap: 10px; margin-bottom: 16px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
     .tab-btn {
       background: var(--card); color: var(--muted); border: 1px solid var(--border);
       padding: 10px 18px; border-radius: 8px; cursor: pointer; font-size: 0.95rem; font-weight: 600;
@@ -60,7 +60,7 @@
 </head>
 <body>
   <div class="container">
-    <h1>港股通 DMI 陽燭買入 &amp; 3日跌穿低位賣出 Dashboard</h1>
+    <h1>港股通 DMI 陽燭買入 &amp; 3日收市跌穿低位賣出 Dashboard</h1>
     <div class="meta" id="updatedAt">載入中...</div>
 
     <div class="kpi-grid">
@@ -73,7 +73,7 @@
 
     <div class="tabs">
       <button class="tab-btn active-buy" id="tabBuy" onclick="switchTab('buy')">買入訊號 (+DI上穿-DI陽燭)</button>
-      <button class="tab-btn" id="tabSell" onclick="switchTab('sell')">賣出訊號 (3日內跌穿買入燭低位)</button>
+      <button class="tab-btn" id="tabSell" onclick="switchTab('sell')">賣出訊號 (3日內收市跌穿買入燭低位)</button>
     </div>
 
     <div class="controls">
@@ -136,7 +136,7 @@
             ? `<span class="badge badge-buy">今日 (${s.signal_date})</span>`
             : `<span class="badge badge-old">${s.days_ago}日前 (${s.signal_date})</span>`;
           let statusClass = "badge-warn";
-          if (s.status === "已跌穿賣出") statusClass = "badge-sell";
+          if (s.status === "已收市跌穿") statusClass = "badge-sell";
           else if (s.status === "守穩3日") statusClass = "badge-buy";
           const tvUrl = `https://www.tradingview.com/chart/?symbol=${s.tv_symbol}`;
 
@@ -158,7 +158,7 @@
         thead.innerHTML = `
           <tr>
             <th>代號</th><th>名稱</th><th>賣出日期</th><th>原買入日</th>
-            <th>防守低位</th><th>跌穿最低價</th><th>收市價</th><th>漲跌幅</th><th>ADX</th>
+            <th>防守低位</th><th>跌穿日收市</th><th>最新收市價</th><th>漲跌幅</th><th>ADX</th>
           </tr>`;
 
         const filtered = sellStocks.filter(s => {
@@ -199,7 +199,7 @@
     fetch("data.json?t=" + Date.now())
       .then(r => r.json())
       .then(data => {
-        document.getElementById("updatedAt").textContent = `最後更新：${data.updated_at}（買入：+DI上穿-DI陽燭 ｜ 賣出：3日內跌穿買入燭低位）`;
+        document.getElementById("updatedAt").textContent = `最後更新：${data.updated_at}（買入：+DI上穿-DI陽燭 ｜ 賣出：3日內收市跌穿買入燭低位）`;
         document.getElementById("totalScanned").textContent = data.total_scanned;
         document.getElementById("todayCount").textContent = data.today_count;
         document.getElementById("signalCount").textContent = data.signal_count;
