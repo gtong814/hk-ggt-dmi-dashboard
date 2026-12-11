@@ -20,7 +20,7 @@
       margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg); color: var(--text); padding: 20px;
     }
-    .container { max-width: 1180px; margin: 0 auto; }
+    .container { max-width: 1240px; margin: 0 auto; }
     h1 { font-size: 1.5rem; margin-bottom: 6px; }
     .meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
@@ -113,8 +113,8 @@
       if (currentTab === "buy") {
         thead.innerHTML = `
           <tr>
-            <th>代號</th><th>名稱</th><th>買入日期</th><th>防守低位</th>
-            <th>3日狀態</th><th>收市價</th><th>漲跌幅</th><th>DI+</th><th>DI-</th><th>ADX</th>
+            <th>代號</th><th>名稱</th><th>買入日期</th><th>買入價</th><th>防守低位</th>
+            <th>3日狀態</th><th>最新收市價</th><th>漲跌幅</th><th>DI+</th><th>DI-</th><th>ADX</th>
           </tr>`;
 
         const filtered = buyStocks.filter(s => {
@@ -125,7 +125,7 @@
         });
 
         if (filtered.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);">沒有符合條件的買入訊號</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--muted);">沒有符合條件的買入訊號</td></tr>`;
           return;
         }
 
@@ -139,12 +139,14 @@
           if (s.status === "已收市跌穿") statusClass = "badge-sell";
           else if (s.status === "守穩3日") statusClass = "badge-buy";
           const tvUrl = `https://www.tradingview.com/chart/?symbol=${s.tv_symbol}`;
+          const buyPriceStr = s.buy_price != null ? s.buy_price.toFixed(2) : "-";
 
           return `
             <tr>
               <td><a href="${tvUrl}" target="_blank" rel="noopener">${s.code}.HK</a></td>
               <td>${s.name}</td>
               <td>${dateBadge}</td>
+              <td><strong>${buyPriceStr}</strong></td>
               <td>${s.buy_low.toFixed(2)}</td>
               <td><span class="badge ${statusClass}">${s.status}</span></td>
               <td>${s.close.toFixed(2)}</td>
@@ -157,7 +159,7 @@
       } else {
         thead.innerHTML = `
           <tr>
-            <th>代號</th><th>名稱</th><th>賣出日期</th><th>原買入日</th>
+            <th>代號</th><th>名稱</th><th>賣出日期</th><th>原買入日</th><th>原買入價</th>
             <th>防守低位</th><th>跌穿日收市</th><th>最新收市價</th><th>漲跌幅</th><th>ADX</th>
           </tr>`;
 
@@ -168,7 +170,7 @@
         });
 
         if (filtered.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);">沒有符合條件的賣出訊號</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);">沒有符合條件的賣出訊號</td></tr>`;
           return;
         }
 
@@ -179,6 +181,7 @@
             ? `<span class="badge badge-sell">今日 (${s.signal_date})</span>`
             : `<span class="badge badge-old">${s.days_ago}日前 (${s.signal_date})</span>`;
           const tvUrl = `https://www.tradingview.com/chart/?symbol=${s.tv_symbol}`;
+          const buyPriceStr = s.buy_price != null ? s.buy_price.toFixed(2) : "-";
 
           return `
             <tr>
@@ -186,6 +189,7 @@
               <td>${s.name}</td>
               <td>${dateBadge}</td>
               <td>${s.buy_date}</td>
+              <td>${buyPriceStr}</td>
               <td>${s.buy_low.toFixed(2)}</td>
               <td class="down">${s.break_low.toFixed(2)}</td>
               <td>${s.close.toFixed(2)}</td>
