@@ -48,7 +48,7 @@ def get_ggt_list():
     return stocks
 
 def calc_dmi_and_signals(df, length=14, sell_days=3):
-    """計算 Wilder 平滑 ADX/DI、+DI 上穿 -DI 首根陽燭買入，以及 3 日內跌穿買入燭低位賣出"""
+    """計算 Wilder 平滑 ADX/DI、+DI 上穿 -DI 首根陽燭買入，以及 3 日內收市跌穿買入燭低位賣出"""
     high = df["High"].values
     low = df["Low"].values
     close = df["Close"].values
@@ -93,7 +93,7 @@ def calc_dmi_and_signals(df, length=14, sell_days=3):
     dx = np.where(di_sum == 0, 0.0, np.abs(di_plus - di_minus) / di_sum * 100.0)
     adx = pd.Series(dx).rolling(length).mean().values
 
-    # 狀態機：買入 + 3 日內跌穿買入燭低位賣出
+    # 狀態機：買入 + 3 日內收市價跌穿買入燭低位賣出
     wait_for_bullish = False
     watch_sell = False
     buy_candle_low = np.nan
@@ -119,11 +119,11 @@ def calc_dmi_and_signals(df, length=14, sell_days=3):
             buy_signals[i] = True
             wait_for_bullish = False
 
-        # 先檢查 3 日觀察期內是否跌穿買入陽燭低位
+        # 先檢查 3 日觀察期內是否「收市價」跌穿買入陽燭低位
         if watch_sell and not is_buy:
             bars_passed = i - buy_bar_idx
             if 1 <= bars_passed <= sell_days:
-                if low[i] < buy_candle_low:
+                if close[i] < buy_candle_low:
                     sell_signals[i] = True
                     sell_ref_low[i] = buy_candle_low
                     sell_ref_buy_idx[i] = buy_bar_idx
@@ -153,10 +153,9 @@ def calc_dmi_and_signals(df, length=14, sell_days=3):
         pos = (n - LOOKBACK_DAYS) + recent_buy[-1]
         days_ago = (n - 1) - pos
         ref_low = float(low[pos])
-        # 判斷該次買入訊號之後是否已觸發 3 日內賣出
         sold_after = bool(np.any(sell_signals[pos + 1 : min(n, pos + sell_days + 1)]))
         if sold_after:
-            status = "已跌穿賣出"
+            status = "已收市跌穿"
         elif days_ago < sell_days:
             status = f"觀察中 (第{days_ago}日)"
         else:
@@ -181,7 +180,7 @@ def calc_dmi_and_signals(df, length=14, sell_days=3):
             "buy_date": df.index[b_idx].strftime("%Y-%m-%d") if b_idx >= 0 else "-",
             "days_ago": int(days_ago),
             "buy_low": round(float(sell_ref_low[pos]), 3),
-            "break_low": round(float(low[pos]), 3),
+            "break_low": round(float(close[pos]), 3),  # 跌穿當日收市價
             **base_metrics,
         }
 
