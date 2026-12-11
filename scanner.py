@@ -1,6 +1,8 @@
+import io
+import os
 import json
 import datetime
-import akshare as ak
+import requests
 import yfinance as yf
 import pandas as pd
 import numpy as np
@@ -9,14 +11,39 @@ LEN = 14
 LOOKBACK_DAYS = 5  # 同時記錄近 5 個交易日內出現訊號的股票
 
 def get_ggt_list():
-    """取得最新港股通成分股名單（東方財富數據源）"""
-    df = ak.stock_hk_ggt_components_em()
+    """直接從深交所官方接口下載最新港股通名單（不依賴 akshare / 東方財富）"""
+    url = "https://www.szse.cn/api/report/ShowReport?SHOWTYPE=xlsx&CATALOGID=SGT_GGTBDQD&TABKEY=tab1"
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    cache_file = "ggt_list.xlsx"
+
+    try:
+        resp = requests.get(url, headers=headers, timeout=20)
+        resp.raise_for_status()
+        df = pd.read_excel(io.BytesIO(resp.content), dtype=str)
+        with open(cache_file, "wb") as f:
+            f.write(resp.content)
+        print("已從官方接口即時取得最新港股通名單。")
+    except Exception as e:
+        print(f"官方接口連線失敗（{e}），改讀本地 {cache_file}...")
+        if os.path.exists(cache_file):
+            df = pd.read_excel(cache_file, dtype=str)
+        else:
+            raise RuntimeError("無法下載官方名單，且找不到本地 ggt_list.xlsx。")
+
+    code_col = [c for c in df.columns if "代码" in str(c) or "Code" in str(c)][0]
+    name_col = [c for c in df.columns if "简称" in str(c) or "Name" in str(c)][0]
+
     stocks = []
     for _, row in df.iterrows():
-        code_5 = str(row["代码"]).zfill(5)
-        name = str(row["名称"])
+        raw_code = str(row[code_col]).strip()
+        if not raw_code.isdigit():
+            continue
+        code_5 = raw_code.zfill(5)
+        name = str(row[name_col]).strip()
         yf_ticker = f"{int(code_5):04d}.HK"
         stocks.append({"code": code_5, "name": name, "ticker": yf_ticker})
+
+    print(f"共解析出 {len(stocks)} 隻港股通合資格證券。")
     return stocks
 
 def calc_dmi_and_signal(df, length=14):
@@ -83,7 +110,6 @@ def calc_dmi_and_signal(df, length=14):
             buy_signals[i] = True
             wait_for_bullish = False
 
-    # 檢查最近 LOOKBACK_DAYS 內是否有訊號
     recent_idx = np.where(buy_signals[-LOOKBACK_DAYS:])[0]
     if len(recent_idx) == 0:
         return None
@@ -129,7 +155,6 @@ def main():
         except Exception:
             continue
 
-    # 排序：最新觸發（days_ago 最小）優先，其次按 ADX 由高至低
     results.sort(key=lambda x: (x["days_ago"], -x["adx"]))
 
     hk_time = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
