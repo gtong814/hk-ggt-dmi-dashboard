@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>港股通 DMI (+DI上穿-DI陽燭) 買入訊號雷達</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); padding: 20px;
+    }
+    .container { max-width: 1100px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin-bottom: 6px; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .kpi { background: var(--card); padding: 16px; border-radius: 10px; border: 1px solid var(--border); }
+    .kpi-label { color: var(--muted); font-size: 0.85rem; }
+    .kpi-val { font-size: 1.6rem; font-weight: 700; margin-top: 4px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+    input[type="text"] {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 12px; border-radius: 6px; width: 220px;
+    }
+    label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.9rem; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 10px; overflow: hidden; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    th { background: #162032; color: var(--muted); font-weight: 600; }
+    tr:hover { background: #26354d; }
+    .up { color: var(--green); font-weight: 600; }
+    .down { color: var(--red); font-weight: 600; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      background: rgba(34, 197, 94, 0.18); color: var(--green);
+    }
+    .badge-old { background: rgba(148, 163, 184, 0.18); color: var(--muted); }
+    a { color: var(--accent); text-decoration: none; font-weight: 600; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>港股通 DMI 陽燭買入訊號 Dashboard</h1>
+    <div class="meta" id="updatedAt">載入中...</div>
+
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">掃描港股通總數</div><div class="kpi-val" id="totalScanned">-</div></div>
+      <div class="kpi"><div class="kpi-label">今日最新觸發</div><div class="kpi-val up" id="todayCount">-</div></div>
+      <div class="kpi"><div class="kpi-label">近 5 日總訊號</div><div class="kpi-val" id="signalCount">-</div></div>
+    </div>
+
+    <div class="controls">
+      <input type="text" id="searchInput" placeholder="搜尋代號或股票名稱..." />
+      <label><input type="checkbox" id="onlyToday" /> 僅顯示今日訊號</label>
+      <label><input type="checkbox" id="adxFilter" /> 僅顯示 ADX &gt; 20</label>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>代號</th>
+          <th>名稱</th>
+          <th>訊號日期</th>
+          <th>收市價</th>
+          <th>漲跌幅</th>
+          <th>DI+</th>
+          <th>DI-</th>
+          <th>ADX</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+
+  <script>
+    let allStocks = [];
+
+    function render() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const onlyToday = document.getElementById("onlyToday").checked;
+      const adxFilter = document.getElementById("adxFilter").checked;
+
+      const filtered = allStocks.filter(s => {
+        if (onlyToday && s.days_ago !== 0) return false;
+        if (adxFilter && s.adx <= 20) return false;
+        if (q && !s.code.includes(q) && !s.name.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById("tableBody");
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);">沒有符合條件的港股通股票</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(s => {
+        const chgClass = s.pct_chg >= 0 ? "up" : "down";
+        const sign = s.pct_chg >= 0 ? "+" : "";
+        const badge = s.days_ago === 0
+          ? `<span class="badge">今日 (${s.signal_date})</span>`
+          : `<span class="badge badge-old">${s.days_ago}日前 (${s.signal_date})</span>`;
+        const tvUrl = `https://www.tradingview.com/chart/?symbol=${s.tv_symbol}`;
+
+        return `
+          <tr>
+            <td><a href="${tvUrl}" target="_blank" rel="noopener">${s.code}.HK</a></td>
+            <td>${s.name}</td>
+            <td>${badge}</td>
+            <td>${s.close.toFixed(2)}</td>
+            <td class="${chgClass}">${sign}${s.pct_chg.toFixed(2)}%</td>
+            <td class="up">${s.di_plus.toFixed(1)}</td>
+            <td class="down">${s.di_minus.toFixed(1)}</td>
+            <td>${s.adx.toFixed(1)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    fetch("data.json?t=" + Date.now())
+      .then(r => r.json())
+      .then(data => {
+        document.getElementById("updatedAt").textContent = `最後更新：${data.updated_at}（條件：+DI 上穿 -DI 後首根陽燭）`;
+        document.getElementById("totalScanned").textContent = data.total_scanned;
+        document.getElementById("todayCount").textContent = data.today_count;
+        document.getElementById("signalCount").textContent = data.signal_count;
+        allStocks = data.stocks;
+        render();
+      })
+      .catch(() => {
+        document.getElementById("updatedAt").textContent = "尚未產生 data.json，請先手動執行一次 GitHub Actions。";
+      });
+
+    document.getElementById("searchInput").addEventListener("input", render);
+    document.getElementById("onlyToday").addEventListener("change", render);
+    document.getElementById("adxFilter").addEventListener("change", render);
+  </script>
+</body>
+</html>
