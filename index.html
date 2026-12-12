@@ -186,7 +186,7 @@
   <div class="header-bar">
     <div>
       <h2>港股通 DMI 買賣訊號 Dashboard</h2>
-      <div class="sub-desc">買入：+DI 上穿 -DI 後首支陽燭 ｜ 賣出：收市價低於買入訊號燭最低價（防守位）｜ 點擊股票列可展開過去 10 日逐日記錄</div>
+      <div class="sub-desc">買入：+DI 上穿 -DI 後首支陽燭 ｜ 賣出：收市價跌穿買入燭低位（防守位）或跌穿向下 20 SMA ｜ 點擊股票列可展開過去 10 日逐日記錄</div>
     </div>
     <div class="meta-info">
       <div id="updatedAt">最後更新：--</div>
@@ -272,6 +272,10 @@
     let sortAsc = false;
     const expandedCodes = new Set();
 
+    function isHoldingStatus(st) {
+      return st === "HOLD" || st === "HOLDING" || st === "持倉中";
+    }
+
     function fmtNum(v, digits = 2, suffix = "") {
       if (v === null || v === undefined || v === "") return "--";
       const n = Number(v);
@@ -298,6 +302,7 @@
         BUY: ["買入訊號", "b-buy"],
         SELL_TODAY: ["今日賣出", "b-sell"],
         SELL: ["賣出訊號", "b-sell"],
+        HOLD: ["持倉中", "b-hold"],
         HOLDING: ["持倉中", "b-hold"],
         WAIT: ["觀望", "b-wait"],
       };
@@ -321,7 +326,7 @@
         sortAsc = !sortAsc;
       } else {
         sortKey = key;
-        sortAsc = false; // 預設由大到小
+        sortAsc = false;
       }
       ["pct_change", "plus_di", "minus_di", "adx", "pnl_pct"].forEach(k => {
         const el = document.getElementById(`sort_${k}`);
@@ -344,7 +349,9 @@
           <td>${fmtNum(h.plus_di, 2)}</td>
           <td>${fmtNum(h.minus_di, 2)}</td>
           <td>${fmtNum(h.adx, 2)}</td>
+          <td>${fmtNum(h.sma20, 3)}</td>
           <td>${statusBadge(h.status)}</td>
+          <td>${h.sell_reason || "--"}</td>
           <td>${h.buy_date || "--"}</td>
           <td>${fmtNum(h.buy_price, 3)}</td>
           <td>${fmtNum(h.stop_loss, 3)}</td>
@@ -365,7 +372,9 @@
                   <th>+DI</th>
                   <th>-DI</th>
                   <th>ADX</th>
+                  <th>20 SMA</th>
                   <th>當日狀態</th>
+                  <th>賣出原因</th>
                   <th>買入日期</th>
                   <th>買入價</th>
                   <th>防守位</th>
@@ -388,6 +397,8 @@
         let matchStatus = true;
         if (currentFilter === "RECENT_10D") {
           matchStatus = Boolean(item.recent_10d_signals && item.recent_10d_signals.trim() !== "");
+        } else if (currentFilter === "HOLDING") {
+          matchStatus = isHoldingStatus(item.status);
         } else if (currentFilter !== "ALL") {
           matchStatus = item.status === currentFilter;
         }
@@ -459,7 +470,7 @@
 
     function exportFilteredCsv() {
       if (!currentFiltered.length) return;
-      const headers = ["code", "name", "date", "status", "close", "pct_change", "plus_di", "minus_di", "adx", "buy_date", "buy_price", "stop_loss", "sell_date", "pnl_pct", "recent_10d_signals"];
+      const headers = ["code", "name", "date", "status", "close", "pct_change", "plus_di", "minus_di", "adx", "sma20", "buy_date", "buy_price", "stop_loss", "sell_date", "sell_reason", "pnl_pct", "recent_10d_signals"];
       const lines = [headers.join(",")];
       for (const row of currentFiltered) {
         const vals = headers.map(h => {
@@ -491,7 +502,7 @@
         document.getElementById("statAll").textContent = allStocks.length;
         document.getElementById("statBuy").textContent = allStocks.filter(s => s.status === "BUY_TODAY").length;
         document.getElementById("statSell").textContent = allStocks.filter(s => s.status === "SELL_TODAY").length;
-        document.getElementById("statHold").textContent = allStocks.filter(s => s.status === "HOLDING").length;
+        document.getElementById("statHold").textContent = allStocks.filter(s => isHoldingStatus(s.status)).length;
         document.getElementById("statRecent").textContent = allStocks.filter(s => s.recent_10d_signals && s.recent_10d_signals.trim() !== "").length;
 
         renderTable();
