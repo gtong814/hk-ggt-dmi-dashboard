@@ -19,7 +19,43 @@ OUTPUT_JSON = "data.json"
 OUTPUT_CSV = "dmi_signals.csv"
 OUTPUT_HISTORY_CSV = "dmi_history_10d.csv"
 CACHE_GGT_JSON = "ggt_list.json"
+EXCEL_GGT_FILE = "ggt_list.xlsx"
 HKT = timezone(timedelta(hours=8))
+
+
+def load_ggt_from_excel(xlsx_path: str = EXCEL_GGT_FILE) -> list:
+    """從本地 Excel（ggt_list.xlsx）讀取港股通名單"""
+    if not os.path.exists(xlsx_path):
+        return []
+
+    df = pd.read_excel(xlsx_path, dtype=str, engine="openpyxl")
+    if df is None or len(df) == 0:
+        return []
+
+    code_col = next(
+        (c for c in df.columns if any(k in str(c) for k in ("代码", "代號", "Code", "code"))),
+        df.columns[0],
+    )
+    name_col = next(
+        (c for c in df.columns if any(k in str(c) for k in ("名称", "名稱", "Name", "name"))),
+        df.columns[1] if len(df.columns) > 1 else df.columns[0],
+    )
+
+    stock_map = {}
+    for _, row in df.iterrows():
+        raw_c = str(row[code_col] or "").replace(".HK", "").replace(".hk", "").strip()
+        digits = "".join(ch for ch in raw_c if ch.isdigit())
+        name = str(row[name_col] or "").strip()
+        if digits and name and name.lower() != "nan":
+            code_5 = digits.zfill(5)
+            yf_code = f"{int(digits):04d}.HK"
+            stock_map[code_5] = {
+                "code": code_5,
+                "yf_code": yf_code,
+                "name": name,
+            }
+
+    return sorted(stock_map.values(), key=lambda x: x["code"])
 
 
 def fetch_ggt_from_eastmoney_api() -> list:
@@ -76,8 +112,19 @@ def fetch_ggt_from_eastmoney_api() -> list:
 
 
 def get_ggt_list() -> list:
-    """多層備援抓取完整港股通成分股名單並自動快取"""
-    # 1. 優先使用東方财富分頁 API（滬港通 + 深港通合併去重）
+    """優先讀取 ggt_list.xlsx，其次線上抓取，最後用 ggt_list.json 快取"""
+    # 1. 優先讀取本地上傳嘅 ggt_list.xlsx
+    try:
+        xlsx_stocks = load_ggt_from_excel(EXCEL_GGT_FILE)
+        if len(xlsx_stocks) > 0:
+            print(f"成功從 {EXCEL_GGT_FILE} 讀取港股通名單：共 {len(xlsx_stocks)} 隻")
+            with open(CACHE_GGT_JSON, "w", encoding="utf-8") as f:
+                json.dump(xlsx_stocks, f, ensure_ascii=False, indent=2)
+            return xlsx_stocks
+    except Exception as e:
+        print(f"讀取 {EXCEL_GGT_FILE} 失敗: {e}")
+
+    # 2. 次選使用東方财富分頁 API（滬港通 + 深港通合併去重）
     for attempt in range(2):
         try:
             stocks = fetch_ggt_from_eastmoney_api()
@@ -90,7 +137,7 @@ def get_ggt_list() -> list:
             print(f"第 {attempt + 1} 次東方财富 API 抓取失敗: {e}")
             time.sleep(2)
 
-    # 2. 次選使用 akshare 接口
+    # 3. 再次選使用 akshare 接口
     for attempt in range(2):
         try:
             df = ak.stock_hk_ggt_components_em()
@@ -110,7 +157,7 @@ def get_ggt_list() -> list:
             print(f"第 {attempt + 1} 次 akshare 抓取失敗: {e}")
             time.sleep(2)
 
-    # 3. 讀取本地快取名單 ggt_list.json
+    # 4. 最後讀取本地快取名單 ggt_list.json
     if os.path.exists(CACHE_GGT_JSON):
         try:
             with open(CACHE_GGT_JSON, "r", encoding="utf-8") as f:
