@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
@@ -6,6 +7,7 @@ from datetime import datetime, timezone, timedelta
 import akshare as ak
 import numpy as np
 import pandas as pd
+import requests
 import yfinance as yf
 
 # ================= 設定參數 =================
@@ -16,12 +18,80 @@ MAX_WORKERS = 10
 OUTPUT_JSON = "data.json"
 OUTPUT_CSV = "dmi_signals.csv"
 OUTPUT_HISTORY_CSV = "dmi_history_10d.csv"
+CACHE_GGT_JSON = "ggt_list.json"
 HKT = timezone(timedelta(hours=8))
 
 
-def get_ggt_list():
-    """抓取最新港股通成分股名單（含重試與備援名單）"""
-    for attempt in range(3):
+def fetch_ggt_from_eastmoney_api() -> list:
+    """直接分頁請求東方财富港股通（滬港通 MK0144 + 深港通 MK0146）完整名單"""
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        ),
+        "Referer": "https://quote.eastmoney.com/",
+    }
+    url = "https://push2.eastmoney.com/api/qt/clist/get"
+    stock_map = {}
+
+    for board in ("b:MK0144", "b:MK0146"):
+        page = 1
+        while True:
+            params = {
+                "pn": page,
+                "pz": 200,
+                "po": 1,
+                "np": 1,
+                "ut": "bd1d9ddb04089700cf9c27f6f7426281",
+                "fltt": 2,
+                "invt": 2,
+                "fid": "f12",
+                "fs": board,
+                "fields": "f12,f14",
+            }
+            resp = requests.get(url, params=params, headers=headers, timeout=15)
+            resp.raise_for_status()
+            payload = resp.json()
+            diff = (payload.get("data") or {}).get("diff") or []
+            if not diff:
+                break
+
+            for item in diff:
+                code_raw = str(item.get("f12", "")).strip().zfill(5)
+                name = str(item.get("f14", "")).strip()
+                if code_raw.isdigit() and name:
+                    yf_code = f"{int(code_raw):04d}.HK"
+                    stock_map[code_raw] = {
+                        "code": code_raw,
+                        "yf_code": yf_code,
+                        "name": name,
+                    }
+
+            if len(diff) < 200:
+                break
+            page += 1
+            time.sleep(0.2)
+
+    return sorted(stock_map.values(), key=lambda x: x["code"])
+
+
+def get_ggt_list() -> list:
+    """多層備援抓取完整港股通成分股名單並自動快取"""
+    # 1. 優先使用東方财富分頁 API（滬港通 + 深港通合併去重）
+    for attempt in range(2):
+        try:
+            stocks = fetch_ggt_from_eastmoney_api()
+            if len(stocks) >= 300:
+                print(f"成功從東方财富 API 取得完整港股通名單：共 {len(stocks)} 隻")
+                with open(CACHE_GGT_JSON, "w", encoding="utf-8") as f:
+                    json.dump(stocks, f, ensure_ascii=False, indent=2)
+                return stocks
+        except Exception as e:
+            print(f"第 {attempt + 1} 次東方财富 API 抓取失敗: {e}")
+            time.sleep(2)
+
+    # 2. 次選使用 akshare 接口
+    for attempt in range(2):
         try:
             df = ak.stock_hk_ggt_components_em()
             if df is not None and len(df) > 0:
@@ -31,24 +101,28 @@ def get_ggt_list():
                     name = str(row["名称"]).strip()
                     yf_code = f"{int(code_raw):04d}.HK"
                     stocks.append({"code": code_raw, "yf_code": yf_code, "name": name})
-                if stocks:
+                if len(stocks) >= 100:
+                    print(f"成功從 akshare 取得港股通名單：共 {len(stocks)} 隻")
+                    with open(CACHE_GGT_JSON, "w", encoding="utf-8") as f:
+                        json.dump(stocks, f, ensure_ascii=False, indent=2)
                     return stocks
         except Exception as e:
-            print(f"第 {attempt + 1} 次抓取港股通名單失敗: {e}")
+            print(f"第 {attempt + 1} 次 akshare 抓取失敗: {e}")
             time.sleep(2)
 
-    print("akshare 港股通名單未能取得，改用備援名單繼續掃描...")
-    return [
-        {"code": "00700", "yf_code": "0700.HK", "name": "騰訊控股"},
-        {"code": "09988", "yf_code": "9988.HK", "name": "阿里巴巴-W"},
-        {"code": "01810", "yf_code": "1810.HK", "name": "小米集團-W"},
-        {"code": "02899", "yf_code": "2899.HK", "name": "紫金礦業"},
-        {"code": "06693", "yf_code": "6693.HK", "name": "赤峰黃金"},
-        {"code": "01177", "yf_code": "1177.HK", "name": "中國生物製藥"},
-        {"code": "01299", "yf_code": "1299.HK", "name": "友邦保險"},
-        {"code": "02318", "yf_code": "2318.HK", "name": "中國平安"},
-    ]
+    # 3. 讀取本地快取名單 ggt_list.json
+    if os.path.exists(CACHE_GGT_JSON):
+        try:
+            with open(CACHE_GGT_JSON, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, list) and len(cached) > 0:
+                print(f"線上抓取受阻，改用本地快取名單 {CACHE_GGT_JSON}：共 {len(cached)} 隻")
+                return cached
+        except Exception as e:
+            print(f"讀取快取名單失敗: {e}")
 
+    print("所有線上與快取名單均未能取得，返回空清單")
+    return []
 
 
 def rma(series: pd.Series, length: int) -> pd.Series:
@@ -101,7 +175,6 @@ def analyze_stock(stock: dict):
         if df is None or len(df) < 40:
             return None
 
-        # 移除無效數據
         df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
         if len(df) < 40:
             return None
@@ -142,15 +215,12 @@ def analyze_stock(stock: dict):
             day_action = None
 
             if not in_position:
-                # 偵測 +DI 上穿 -DI
                 if di_cross_up:
                     waiting_bull_candle = True
 
-                # 若 +DI 跌回 -DI 以下，取消等待陽燭狀態
                 if p_di <= m_di:
                     waiting_bull_candle = False
 
-                # 等待期間出現陽燭 -> 觸發買入訊號
                 if waiting_bull_candle and is_bull_candle:
                     in_position = True
                     waiting_bull_candle = False
@@ -164,7 +234,6 @@ def analyze_stock(stock: dict):
                     day_action = "BUY"
 
             else:
-                # 已持倉：收市價低於買入訊號燭最低價 -> 觸發賣出訊號
                 if c < buy_candle_low:
                     in_position = False
                     waiting_bull_candle = False
@@ -174,7 +243,6 @@ def analyze_stock(stock: dict):
                     sell_price = c
                     day_action = "SELL"
 
-            # 記錄當日狀態
             if day_action == "BUY":
                 day_status = "BUY"
             elif day_action == "SELL":
@@ -216,7 +284,6 @@ def analyze_stock(stock: dict):
         latest_rec = history_10d[-1]
         latest_date = latest_rec["date"]
 
-        # 判斷今日狀態標籤
         if last_signal == "BUY" and last_signal_date == latest_date:
             status = "BUY_TODAY"
         elif last_signal == "SELL" and last_signal_date == latest_date:
@@ -226,7 +293,6 @@ def analyze_stock(stock: dict):
         else:
             status = "WAIT"
 
-        # 摘要過去 10 日內觸發過的買賣訊號（方便在 CSV 快速瀏覽）
         recent_signals = [
             f"{r['date']}:{r['status']}"
             for r in history_10d
@@ -243,7 +309,7 @@ def analyze_stock(stock: dict):
             "plus_di": latest_rec["plus_di"],
             "minus_di": latest_rec["minus_di"],
             "adx": latest_rec["adx"],
-            "status": status,  # BUY_TODAY / SELL_TODAY / HOLDING / WAIT
+            "status": status,
             "buy_date": buy_date or "",
             "buy_price": round(buy_price, 3) if buy_price else None,
             "stop_loss": round(buy_candle_low, 3) if buy_candle_low else None,
@@ -259,9 +325,13 @@ def analyze_stock(stock: dict):
 
 def main():
     start_time = time.time()
-    print("正在抓取港股通成分股名單...")
+    print("正在抓取完整港股通成分股名單...")
     stocks = get_ggt_list()
     print(f"共取得 {len(stocks)} 隻港股通股票，開始掃描 DMI 訊號...")
+
+    if not stocks:
+        print("名單為空，略過覆蓋現有 data.json 以保留舊數據。")
+        return
 
     results = []
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
@@ -271,7 +341,10 @@ def main():
             if res is not None:
                 results.append(res)
 
-    # 排序：今日買入 -> 今日賣出 -> 持倉中 -> 觀望，同組按 ADX 由高至低
+    if not results:
+        print("掃描結果為空，略過覆蓋現有 data.json。")
+        return
+
     status_order = {"BUY_TODAY": 0, "SELL_TODAY": 1, "HOLDING": 2, "WAIT": 3}
     results.sort(key=lambda x: (status_order.get(x["status"], 9), -(x["adx"] or 0)))
 
@@ -288,15 +361,12 @@ def main():
         "data": results,
     }
 
-    # 1. 輸出完整 JSON（包含 history_10d）
     with open(OUTPUT_JSON, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
-    # 2. 輸出最新一日摘要 CSV（排除巢狀的 history_10d）
     summary_rows = [{k: v for k, v in r.items() if k != "history_10d"} for r in results]
     pd.DataFrame(summary_rows).to_csv(OUTPUT_CSV, index=False, encoding="utf-8-sig")
 
-    # 3. 輸出過去 10 日展開明細 CSV
     history_rows = []
     for r in results:
         for h in r["history_10d"]:
