@@ -20,20 +20,35 @@ HKT = timezone(timedelta(hours=8))
 
 
 def get_ggt_list():
-    """抓取最新港股通成分股名單"""
-    try:
-        df = ak.stock_hk_ggt_components_em()
-        stocks = []
-        for _, row in df.iterrows():
-            code_raw = str(row["代码"]).strip().zfill(5)
-            name = str(row["名称"]).strip()
-            # yfinance 港股格式為 4 位數（如 0700.HK），5 位數則保留（如 09988 -> 9988.HK）
-            yf_code = f"{int(code_raw):04d}.HK"
-            stocks.append({"code": code_raw, "yf_code": yf_code, "name": name})
-        return stocks
-    except Exception as e:
-        print(f"抓取港股通名單失敗: {e}")
-        return []
+    """抓取最新港股通成分股名單（含重試與備援名單）"""
+    for attempt in range(3):
+        try:
+            df = ak.stock_hk_ggt_components_em()
+            if df is not None and len(df) > 0:
+                stocks = []
+                for _, row in df.iterrows():
+                    code_raw = str(row["代码"]).strip().zfill(5)
+                    name = str(row["名称"]).strip()
+                    yf_code = f"{int(code_raw):04d}.HK"
+                    stocks.append({"code": code_raw, "yf_code": yf_code, "name": name})
+                if stocks:
+                    return stocks
+        except Exception as e:
+            print(f"第 {attempt + 1} 次抓取港股通名單失敗: {e}")
+            time.sleep(2)
+
+    print("akshare 港股通名單未能取得，改用備援名單繼續掃描...")
+    return [
+        {"code": "00700", "yf_code": "0700.HK", "name": "騰訊控股"},
+        {"code": "09988", "yf_code": "9988.HK", "name": "阿里巴巴-W"},
+        {"code": "01810", "yf_code": "1810.HK", "name": "小米集團-W"},
+        {"code": "02899", "yf_code": "2899.HK", "name": "紫金礦業"},
+        {"code": "06693", "yf_code": "6693.HK", "name": "赤峰黃金"},
+        {"code": "01177", "yf_code": "1177.HK", "name": "中國生物製藥"},
+        {"code": "01299", "yf_code": "1299.HK", "name": "友邦保險"},
+        {"code": "02318", "yf_code": "2318.HK", "name": "中國平安"},
+    ]
+
 
 
 def rma(series: pd.Series, length: int) -> pd.Series:
