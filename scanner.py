@@ -1,438 +1,286 @@
-import json
-import os
-import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone, timedelta
+from __future__ import annotations
 
-import akshare as ak
+from typing import Any, Dict, Iterable, List, Optional
 import numpy as np
 import pandas as pd
-import requests
-import yfinance as yf
-
-# ================= 設定參數 =================
-DMI_LENGTH = 14
-ADX_SMOOTHING = 14
-HISTORY_DAYS = 10
-MAX_WORKERS = 10
-OUTPUT_JSON = "data.json"
-OUTPUT_CSV = "dmi_signals.csv"
-OUTPUT_HISTORY_CSV = "dmi_history_10d.csv"
-CACHE_GGT_JSON = "ggt_list.json"
-EXCEL_GGT_FILE = "ggt_list.xlsx"
-HKT = timezone(timedelta(hours=8))
 
 
-def load_ggt_from_excel(xlsx_path: str = EXCEL_GGT_FILE) -> list:
-    """從本地 Excel（ggt_list.xlsx）讀取港股通名單"""
-    if not os.path.exists(xlsx_path):
-        return []
+def compute_adx_di_signals(
+    df: pd.DataFrame,
+    len_period: int = 14,
+    sma_len: int = 20,
+    use_adx_filter: bool = False,
+    adx_min: float = 20.0,
+) -> pd.DataFrame:
+    """
+    將 Pine Script v6 'ADX and DI - 主圖陽燭買入與雙重條件賣出' 轉寫為 pandas 邏輯。
+    預期 df 至少包含 ['open', 'high', 'low', 'close']，並依時間由舊到新排序。
+    """
+    required_cols = {"open", "high", "low", "close"}
+    missing = required_cols - set(df.columns)
+    if missing:
+        raise ValueError(f"DataFrame 缺少必要欄位: {sorted(missing)}")
 
-    df = pd.read_excel(xlsx_path, dtype=str, engine="openpyxl")
-    if df is None or len(df) == 0:
-        return []
+    out = df.copy()
+    if out.empty:
+        for col in [
+            "di_plus",
+            "di_minus",
+            "adx",
+            "sma20",
+            "buy_signal",
+            "sell_signal",
+            "sell_reason",
+            "stop_low",
+            "in_position",
+        ]:
+            out[col] = pd.Series(dtype="object" if col == "sell_reason" else "float64")
+        return out
 
-    code_col = next(
-        (c for c in df.columns if any(k in str(c) for k in ("代码", "代號", "Code", "code"))),
-        df.columns[0],
-    )
-    name_col = next(
-        (c for c in df.columns if any(k in str(c) for k in ("名称", "名稱", "Name", "name"))),
-        df.columns[1] if len(df.columns) > 1 else df.columns[0],
-    )
+    o = out["open"].astype(float)
+    h = out["high"].astype(float)
+    l = out["low"].astype(float)
+    c = out["close"].astype(float)
 
-    stock_map = {}
-    for _, row in df.iterrows():
-        raw_c = str(row[code_col] or "").replace(".HK", "").replace(".hk", "").strip()
-        digits = "".join(ch for ch in raw_c if ch.isdigit())
-        name = str(row[name_col] or "").strip()
-        if digits and name and name.lower() != "nan":
-            code_5 = digits.zfill(5)
-            yf_code = f"{int(digits):04d}.HK"
-            stock_map[code_5] = {
-                "code": code_5,
-                "yf_code": yf_code,
-                "name": name,
-            }
+    prev_h = h.shift(1)
+    prev_l = l.shift(1)
+    prev_c = c.shift(1)
 
-    return sorted(stock_map.values(), key=lambda x: x["code"])
-
-
-def fetch_ggt_from_eastmoney_api() -> list:
-    """直接分頁請求東方财富港股通（滬港通 MK0144 + 深港通 MK0146）完整名單"""
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        ),
-        "Referer": "https://quote.eastmoney.com/",
-    }
-    url = "https://push2.eastmoney.com/api/qt/clist/get"
-    stock_map = {}
-
-    for board in ("b:MK0144", "b:MK0146"):
-        page = 1
-        while True:
-            params = {
-                "pn": page,
-                "pz": 200,
-                "po": 1,
-                "np": 1,
-                "ut": "bd1d9ddb04089700cf9c27f6f7426281",
-                "fltt": 2,
-                "invt": 2,
-                "fid": "f12",
-                "fs": board,
-                "fields": "f12,f14",
-            }
-            resp = requests.get(url, params=params, headers=headers, timeout=15)
-            resp.raise_for_status()
-            payload = resp.json()
-            diff = (payload.get("data") or {}).get("diff") or []
-            if not diff:
-                break
-
-            for item in diff:
-                code_raw = str(item.get("f12", "")).strip().zfill(5)
-                name = str(item.get("f14", "")).strip()
-                if code_raw.isdigit() and name:
-                    yf_code = f"{int(code_raw):04d}.HK"
-                    stock_map[code_raw] = {
-                        "code": code_raw,
-                        "yf_code": yf_code,
-                        "name": name,
-                    }
-
-            if len(diff) < 200:
-                break
-            page += 1
-            time.sleep(0.2)
-
-    return sorted(stock_map.values(), key=lambda x: x["code"])
-
-
-def get_ggt_list() -> list:
-    """優先讀取 ggt_list.xlsx，其次線上抓取，最後用 ggt_list.json 快取"""
-    # 1. 優先讀取本地上傳嘅 ggt_list.xlsx
-    try:
-        xlsx_stocks = load_ggt_from_excel(EXCEL_GGT_FILE)
-        if len(xlsx_stocks) > 0:
-            print(f"成功從 {EXCEL_GGT_FILE} 讀取港股通名單：共 {len(xlsx_stocks)} 隻")
-            with open(CACHE_GGT_JSON, "w", encoding="utf-8") as f:
-                json.dump(xlsx_stocks, f, ensure_ascii=False, indent=2)
-            return xlsx_stocks
-    except Exception as e:
-        print(f"讀取 {EXCEL_GGT_FILE} 失敗: {e}")
-
-    # 2. 次選使用東方财富分頁 API（滬港通 + 深港通合併去重）
-    for attempt in range(2):
-        try:
-            stocks = fetch_ggt_from_eastmoney_api()
-            if len(stocks) >= 300:
-                print(f"成功從東方财富 API 取得完整港股通名單：共 {len(stocks)} 隻")
-                with open(CACHE_GGT_JSON, "w", encoding="utf-8") as f:
-                    json.dump(stocks, f, ensure_ascii=False, indent=2)
-                return stocks
-        except Exception as e:
-            print(f"第 {attempt + 1} 次東方财富 API 抓取失敗: {e}")
-            time.sleep(2)
-
-    # 3. 再次選使用 akshare 接口
-    for attempt in range(2):
-        try:
-            df = ak.stock_hk_ggt_components_em()
-            if df is not None and len(df) > 0:
-                stocks = []
-                for _, row in df.iterrows():
-                    code_raw = str(row["代码"]).strip().zfill(5)
-                    name = str(row["名称"]).strip()
-                    yf_code = f"{int(code_raw):04d}.HK"
-                    stocks.append({"code": code_raw, "yf_code": yf_code, "name": name})
-                if len(stocks) >= 100:
-                    print(f"成功從 akshare 取得港股通名單：共 {len(stocks)} 隻")
-                    with open(CACHE_GGT_JSON, "w", encoding="utf-8") as f:
-                        json.dump(stocks, f, ensure_ascii=False, indent=2)
-                    return stocks
-        except Exception as e:
-            print(f"第 {attempt + 1} 次 akshare 抓取失敗: {e}")
-            time.sleep(2)
-
-    # 4. 最後讀取本地快取名單 ggt_list.json
-    if os.path.exists(CACHE_GGT_JSON):
-        try:
-            with open(CACHE_GGT_JSON, "r", encoding="utf-8") as f:
-                cached = json.load(f)
-            if isinstance(cached, list) and len(cached) > 0:
-                print(f"線上抓取受阻，改用本地快取名單 {CACHE_GGT_JSON}：共 {len(cached)} 隻")
-                return cached
-        except Exception as e:
-            print(f"讀取快取名單失敗: {e}")
-
-    print("所有線上與快取名單均未能取得，返回空清單")
-    return []
-
-
-def rma(series: pd.Series, length: int) -> pd.Series:
-    """Wilder's Smoothing (RMA)，對齊 TradingView ta.rma"""
-    return series.ewm(alpha=1 / length, adjust=False).mean()
-
-
-def calculate_dmi(df: pd.DataFrame, di_len: int = 14, adx_len: int = 14) -> pd.DataFrame:
-    """計算 +DI, -DI, ADX（對齊 TradingView ta.dmi）"""
-    high = df["High"]
-    low = df["Low"]
-    close = df["Close"]
-
-    prev_close = close.shift(1)
+    # 1. True Range 與 DM+ / DM-（首根 bar 的 prev_* 為 NaN 時比照 Pine nz 處理）
     tr = pd.concat(
         [
-            high - low,
-            (high - prev_close).abs(),
-            (low - prev_close).abs(),
+            h - l,
+            (h - prev_c).abs(),
+            (l - prev_c).abs(),
         ],
         axis=1,
     ).max(axis=1)
 
-    up_move = high - high.shift(1)
-    down_move = low.shift(1) - low
+    dm_plus_raw = h - prev_h
+    dm_minus_raw = prev_l - l
 
-    plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
-    minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
-
-    tr_rma = rma(tr, di_len)
-    plus_di = 100 * rma(pd.Series(plus_dm, index=df.index), di_len) / tr_rma.replace(0, np.nan)
-    minus_di = 100 * rma(pd.Series(minus_dm, index=df.index), di_len) / tr_rma.replace(0, np.nan)
-
-    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
-    adx = rma(dx, adx_len)
-
-    df = df.copy()
-    df["plus_di"] = plus_di
-    df["minus_di"] = minus_di
-    df["adx"] = adx
-    return df
-
-
-def analyze_stock(stock: dict):
-    """下載單隻股票數據並執行 DMI 買賣狀態機，同時保留過去 N 日記錄"""
-    yf_code = stock["yf_code"]
-    try:
-        ticker = yf.Ticker(yf_code)
-        df = ticker.history(period="6mo", interval="1d", auto_adjust=False)
-        if df is None or len(df) < 40:
-            return None
-
-        df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
-        if len(df) < 40:
-            return None
-
-        df = calculate_dmi(df, DMI_LENGTH, ADX_SMOOTHING)
-
-        # ================= 買賣狀態機 =================
-        in_position = False
-        waiting_bull_candle = False
-        buy_candle_low = None
-        buy_price = None
-        buy_date = None
-
-        last_signal = "WAIT"
-        last_signal_date = ""
-        sell_date = ""
-        sell_price = None
-
-        daily_records = []
-
-        for i in range(1, len(df)):
-            o = float(df["Open"].iloc[i])
-            c = float(df["Close"].iloc[i])
-            l = float(df["Low"].iloc[i])
-            prev_c = float(df["Close"].iloc[i - 1])
-            p_di = float(df["plus_di"].iloc[i])
-            m_di = float(df["minus_di"].iloc[i])
-            adx_val = float(df["adx"].iloc[i])
-            prev_p_di = float(df["plus_di"].iloc[i - 1])
-            prev_m_di = float(df["minus_di"].iloc[i - 1])
-            dt_str = df.index[i].strftime("%Y-%m-%d")
-
-            if np.isnan(p_di) or np.isnan(m_di) or np.isnan(prev_p_di) or np.isnan(prev_m_di):
-                continue
-
-            is_bull_candle = c > o
-            di_cross_up = (prev_p_di <= prev_m_di) and (p_di > m_di)
-            day_action = None
-
-            if not in_position:
-                if di_cross_up:
-                    waiting_bull_candle = True
-
-                if p_di <= m_di:
-                    waiting_bull_candle = False
-
-                if waiting_bull_candle and is_bull_candle:
-                    in_position = True
-                    waiting_bull_candle = False
-                    buy_candle_low = l
-                    buy_price = c
-                    buy_date = dt_str
-                    last_signal = "BUY"
-                    last_signal_date = dt_str
-                    sell_date = ""
-                    sell_price = None
-                    day_action = "BUY"
-
-            else:
-                if c < buy_candle_low:
-                    in_position = False
-                    waiting_bull_candle = False
-                    last_signal = "SELL"
-                    last_signal_date = dt_str
-                    sell_date = dt_str
-                    sell_price = c
-                    day_action = "SELL"
-
-            if day_action == "BUY":
-                day_status = "BUY"
-            elif day_action == "SELL":
-                day_status = "SELL"
-            elif in_position:
-                day_status = "HOLDING"
-            else:
-                day_status = "WAIT"
-
-            day_pct_change = round(((c - prev_c) / prev_c) * 100, 2) if prev_c > 0 else 0.0
-
-            day_pnl_pct = None
-            if in_position and buy_price:
-                day_pnl_pct = round(((c - buy_price) / buy_price) * 100, 2)
-            elif day_status == "SELL" and buy_price and sell_price:
-                day_pnl_pct = round(((sell_price - buy_price) / buy_price) * 100, 2)
-
-            daily_records.append(
-                {
-                    "date": dt_str,
-                    "close": round(c, 3),
-                    "pct_change": day_pct_change,
-                    "plus_di": round(p_di, 2),
-                    "minus_di": round(m_di, 2),
-                    "adx": round(adx_val, 2) if not np.isnan(adx_val) else None,
-                    "status": day_status,
-                    "buy_date": buy_date or "",
-                    "buy_price": round(buy_price, 3) if buy_price else None,
-                    "stop_loss": round(buy_candle_low, 3) if buy_candle_low else None,
-                    "pnl_pct": day_pnl_pct,
-                }
-            )
-
-        if not daily_records:
-            return None
-
-        # ================= 整理最新一日與過去 10 日結果 =================
-        history_10d = daily_records[-HISTORY_DAYS:]
-        latest_rec = history_10d[-1]
-        latest_date = latest_rec["date"]
-
-        if last_signal == "BUY" and last_signal_date == latest_date:
-            status = "BUY_TODAY"
-        elif last_signal == "SELL" and last_signal_date == latest_date:
-            status = "SELL_TODAY"
-        elif in_position:
-            status = "HOLDING"
-        else:
-            status = "WAIT"
-
-        recent_signals = [
-            f"{r['date']}:{r['status']}"
-            for r in history_10d
-            if r["status"] in ("BUY", "SELL")
-        ]
-
-        return {
-            "code": stock["code"],
-            "yf_code": yf_code,
-            "name": stock["name"],
-            "date": latest_date,
-            "close": latest_rec["close"],
-            "pct_change": latest_rec["pct_change"],
-            "plus_di": latest_rec["plus_di"],
-            "minus_di": latest_rec["minus_di"],
-            "adx": latest_rec["adx"],
-            "status": status,
-            "buy_date": buy_date or "",
-            "buy_price": round(buy_price, 3) if buy_price else None,
-            "stop_loss": round(buy_candle_low, 3) if buy_candle_low else None,
-            "sell_date": sell_date,
-            "pnl_pct": latest_rec["pnl_pct"],
-            "recent_10d_signals": "; ".join(recent_signals),
-            "history_10d": history_10d,
-        }
-
-    except Exception:
-        return None
-
-
-def main():
-    start_time = time.time()
-    print("正在抓取完整港股通成分股名單...")
-    stocks = get_ggt_list()
-    print(f"共取得 {len(stocks)} 隻港股通股票，開始掃描 DMI 訊號...")
-
-    if not stocks:
-        print("名單為空，略過覆蓋現有 data.json 以保留舊數據。")
-        return
-
-    results = []
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        futures = {executor.submit(analyze_stock, s): s for s in stocks}
-        for future in as_completed(futures):
-            res = future.result()
-            if res is not None:
-                results.append(res)
-
-    if not results:
-        print("掃描結果為空，略過覆蓋現有 data.json。")
-        return
-
-    status_order = {"BUY_TODAY": 0, "SELL_TODAY": 1, "HOLDING": 2, "WAIT": 3}
-    results.sort(key=lambda x: (status_order.get(x["status"], 9), -(x["adx"] or 0)))
-
-    now_hkt = datetime.now(HKT).strftime("%Y-%m-%d %H:%M:%S HKT")
-    payload = {
-        "updated_at": now_hkt,
-        "total_scanned": len(results),
-        "history_days": HISTORY_DAYS,
-        "summary": {
-            "buy_today": sum(1 for r in results if r["status"] == "BUY_TODAY"),
-            "sell_today": sum(1 for r in results if r["status"] == "SELL_TODAY"),
-            "holding": sum(1 for r in results if r["status"] == "HOLDING"),
-        },
-        "data": results,
-    }
-
-    with open(OUTPUT_JSON, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-
-    summary_rows = [{k: v for k, v in r.items() if k != "history_10d"} for r in results]
-    pd.DataFrame(summary_rows).to_csv(OUTPUT_CSV, index=False, encoding="utf-8-sig")
-
-    history_rows = []
-    for r in results:
-        for h in r["history_10d"]:
-            history_rows.append(
-                {
-                    "code": r["code"],
-                    "yf_code": r["yf_code"],
-                    "name": r["name"],
-                    **h,
-                }
-            )
-    pd.DataFrame(history_rows).to_csv(OUTPUT_HISTORY_CSV, index=False, encoding="utf-8-sig")
-
-    elapsed = round(time.time() - start_time, 1)
-    print(
-        f"掃描完成！耗時 {elapsed} 秒，共輸出 {len(results)} 筆摘要至 {OUTPUT_JSON} / {OUTPUT_CSV}，"
-        f"以及 {len(history_rows)} 筆過去 {HISTORY_DAYS} 日明細至 {OUTPUT_HISTORY_CSV}"
+    dm_plus = np.where(
+        (dm_plus_raw > dm_minus_raw) & (dm_plus_raw > 0),
+        dm_plus_raw,
+        0.0,
+    )
+    dm_minus = np.where(
+        (dm_minus_raw > dm_plus_raw) & (dm_minus_raw > 0),
+        dm_minus_raw,
+        0.0,
     )
 
+    # 2. 對應 Pine 的 var Smoothed... := prev - prev/len + curr 遞迴平滑
+    n = len(out)
+    sm_tr = np.zeros(n, dtype=float)
+    sm_dmp = np.zeros(n, dtype=float)
+    sm_dmm = np.zeros(n, dtype=float)
 
-if __name__ == "__main__":
-    main()
+    tr_arr = tr.fillna(0.0).to_numpy()
+    for i in range(n):
+        if i == 0:
+            sm_tr[i] = tr_arr[i]
+            sm_dmp[i] = dm_plus[i]
+            sm_dmm[i] = dm_minus[i]
+        else:
+            sm_tr[i] = sm_tr[i - 1] - (sm_tr[i - 1] / len_period) + tr_arr[i]
+            sm_dmp[i] = sm_dmp[i - 1] - (sm_dmp[i - 1] / len_period) + dm_plus[i]
+            sm_dmm[i] = sm_dmm[i - 1] - (sm_dmm[i - 1] / len_period) + dm_minus[i]
+
+    di_plus = np.where(
+        sm_tr == 0,
+        0.0,
+        (sm_dmp / np.where(sm_tr == 0, 1.0, sm_tr)) * 100.0,
+    )
+    di_minus = np.where(
+        sm_tr == 0,
+        0.0,
+        (sm_dmm / np.where(sm_tr == 0, 1.0, sm_tr)) * 100.0,
+    )
+
+    di_sum = di_plus + di_minus
+    dx = np.where(
+        di_sum == 0,
+        0.0,
+        (np.abs(di_plus - di_minus) / np.where(di_sum == 0, 1.0, di_sum)) * 100.0,
+    )
+
+    # ta.sma(DX, len)
+    adx = (
+        pd.Series(dx, index=out.index)
+        .rolling(window=len_period, min_periods=len_period)
+        .mean()
+        .to_numpy()
+    )
+
+    # 3. 20 SMA 與 crossunder(close, sma20)
+    sma20 = c.rolling(window=sma_len, min_periods=sma_len).mean()
+    sma20_falling = (sma20 < sma20.shift(1)).fillna(False).to_numpy()
+    cross_under_sma = ((c < sma20) & (prev_c >= sma20.shift(1))).fillna(False).to_numpy()
+
+    # ta.crossover / ta.crossunder(DIPlus, DIMinus)
+    di_p_s = pd.Series(di_plus, index=out.index)
+    di_m_s = pd.Series(di_minus, index=out.index)
+    di_cross_up = ((di_p_s > di_m_s) & (di_p_s.shift(1) <= di_m_s.shift(1))).fillna(False).to_numpy()
+    di_cross_down = ((di_p_s < di_m_s) & (di_p_s.shift(1) >= di_m_s.shift(1))).fillna(False).to_numpy()
+
+    is_bullish = (c > o).to_numpy()
+    adx_pass = np.ones(n, dtype=bool) if not use_adx_filter else (adx >= adx_min)
+
+    # 4. 逐根狀態機（waitForBullish, watchSell, buyCandleLow）
+    wait_for_bullish = False
+    watch_sell = False
+    buy_candle_low = np.nan
+
+    buy_signal = np.zeros(n, dtype=bool)
+    sell_signal = np.zeros(n, dtype=bool)
+    sell_reason = [""] * n
+    active_stop_low = np.full(n, np.nan, dtype=float)
+    in_position = np.zeros(n, dtype=bool)
+
+    c_arr = c.to_numpy()
+    l_arr = l.to_numpy()
+    sma20_arr = sma20.to_numpy()
+
+    for i in range(n):
+        if di_cross_up[i]:
+            wait_for_bullish = True
+        elif di_cross_down[i]:
+            wait_for_bullish = False
+
+        b_sig = bool(
+            wait_for_bullish
+            and is_bullish[i]
+            and (di_plus[i] > di_minus[i])
+            and adx_pass[i]
+        )
+        if b_sig:
+            wait_for_bullish = False
+
+        s_sig = False
+        reason = ""
+        if watch_sell and not b_sig:
+            break_buy_low = bool(np.isfinite(buy_candle_low) and (c_arr[i] < buy_candle_low))
+            break_sma20 = bool(cross_under_sma[i] and sma20_falling[i])
+            if break_buy_low or break_sma20:
+                s_sig = True
+                watch_sell = False
+                if break_buy_low and break_sma20:
+                    reason = "break_buy_low+break_sma20"
+                elif break_buy_low:
+                    reason = "break_buy_low"
+                else:
+                    reason = "break_sma20"
+
+        if b_sig:
+            buy_candle_low = float(l_arr[i])
+            watch_sell = True
+
+        buy_signal[i] = b_sig
+        sell_signal[i] = s_sig
+        sell_reason[i] = reason
+        active_stop_low[i] = buy_candle_low if watch_sell else np.nan
+        in_position[i] = watch_sell
+
+    out["di_plus"] = di_plus
+    out["di_minus"] = di_minus
+    out["adx"] = adx
+    out["sma20"] = sma20_arr
+    out["buy_signal"] = buy_signal
+    out["sell_signal"] = sell_signal
+    out["sell_reason"] = sell_reason
+    out["stop_low"] = active_stop_low
+    out["in_position"] = in_position
+    return out
+
+
+def _safe_round(val: Any, digits: int = 2) -> Optional[float]:
+    if val is None or (isinstance(val, float) and (np.isnan(val) or np.isinf(val))):
+        return None
+    if pd.isna(val):
+        return None
+    return round(float(val), digits)
+
+
+def scan_ticker_df(
+    ticker: str,
+    df: pd.DataFrame,
+    name: str = "",
+    len_period: int = 14,
+    sma_len: int = 20,
+    use_adx_filter: bool = False,
+    adx_min: float = 20.0,
+) -> Optional[Dict[str, Any]]:
+    """
+    對單一股票 K 線 DataFrame 執行計算，並回傳最新交易日摘要字典。
+    """
+    if df is None or df.empty:
+        return None
+
+    sig_df = compute_adx_di_signals(
+        df=df,
+        len_period=len_period,
+        sma_len=sma_len,
+        use_adx_filter=use_adx_filter,
+        adx_min=adx_min,
+    )
+    last = sig_df.iloc[-1]
+    prev_close = float(sig_df["close"].iloc[-2]) if len(sig_df) >= 2 else None
+    last_close = float(last["close"])
+    chg_pct = (
+        ((last_close - prev_close) / prev_close) * 100.0
+        if prev_close not in (None, 0.0)
+        else None
+    )
+
+    buy_indices = sig_df.index[sig_df["buy_signal"]].tolist()
+    last_buy_date = str(buy_indices[-1]) if buy_indices else None
+    last_buy_price = (
+        _safe_round(sig_df.loc[buy_indices[-1], "close"], 3) if buy_indices else None
+    )
+
+    return {
+        "ticker": ticker,
+        "name": name,
+        "date": str(sig_df.index[-1]),
+        "close": _safe_round(last_close, 3),
+        "chg_pct": _safe_round(chg_pct, 2),
+        "in_position": bool(last["in_position"]),
+        "buy_signal_today": bool(last["buy_signal"]),
+        "sell_signal_today": bool(last["sell_signal"]),
+        "sell_reason": str(last["sell_reason"] or ""),
+        "stop_low": _safe_round(last["stop_low"], 3),
+        "last_buy_date": last_buy_date,
+        "last_buy_price": last_buy_price,
+        "di_plus": _safe_round(last["di_plus"], 2),
+        "di_minus": _safe_round(last["di_minus"], 2),
+        "adx": _safe_round(last["adx"], 2),
+        "sma20": _safe_round(last["sma20"], 3),
+    }
+
+
+def run_scanner(
+    items: Iterable[Dict[str, Any]],
+    len_period: int = 14,
+    sma_len: int = 20,
+    use_adx_filter: bool = False,
+    adx_min: float = 20.0,
+) -> List[Dict[str, Any]]:
+    """
+    批次掃描多檔標的。
+    每個 item 預期包含：{"ticker": "03759", "name": "康龍化成", "df": df}
+    """
+    results: List[Dict[str, Any]] = []
+    for item in items:
+        row = scan_ticker_df(
+            ticker=str(item.get("ticker", "")),
+            df=item.get("df"),
+            name=str(item.get("name", "")),
+            len_period=len_period,
+            sma_len=sma_len,
+            use_adx_filter=use_adx_filter,
+            adx_min=adx_min,
+        )
+        if row is not None:
+            results.append(row)
+    return results
