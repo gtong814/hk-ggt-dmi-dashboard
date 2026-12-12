@@ -206,6 +206,7 @@ def main(out_file: str = "data.json", history_days: int = 10) -> None:
         last_buy_date = ""
         last_buy_price = None
         last_sell_date = ""
+        last_stop_loss = None
 
         for i in range(len(sig_df)):
             r = sig_df.iloc[i]
@@ -221,8 +222,11 @@ def main(out_file: str = "data.json", history_days: int = 10) -> None:
             if b_sig:
                 last_buy_date = dt_str
                 last_buy_price = round(close_val, 3)
+                if pd.notna(r["stop_low"]):
+                    last_stop_loss = round(float(r["stop_low"]), 3)
             if s_sig:
                 last_sell_date = dt_str
+                last_stop_loss = None
 
             if b_sig:
                 day_status = "BUY"
@@ -236,6 +240,8 @@ def main(out_file: str = "data.json", history_days: int = 10) -> None:
             pnl_pct = None
             if (in_pos or s_sig) and last_buy_price not in (None, 0.0):
                 pnl_pct = round(((close_val - float(last_buy_price)) / float(last_buy_price)) * 100.0, 2)
+
+            stop_loss_val = last_stop_loss if (in_pos or b_sig or s_sig) else None
 
             hist_records.append(
                 {
@@ -251,7 +257,7 @@ def main(out_file: str = "data.json", history_days: int = 10) -> None:
                     "status": day_status,
                     "buy_date": last_buy_date,
                     "buy_price": last_buy_price,
-                    "stop_loss": round(float(r["stop_low"]), 3) if pd.notna(r["stop_low"]) else None,
+                    "stop_loss": stop_loss_val,
                     "pnl_pct": pnl_pct,
                 }
             )
