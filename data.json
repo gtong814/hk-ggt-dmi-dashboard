@@ -1,6 +1,7 @@
 {
-  "updated_at": "2026-12-12 09:20:00 HKT",
+  "updated_at": "2026-12-12 18:29:02 HKT",
   "total_scanned": 0,
+  "history_days": 10,
   "summary": {
     "buy_today": 0,
     "sell_today": 0,
