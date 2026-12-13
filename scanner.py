@@ -180,13 +180,17 @@ def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
 
         break_sma20 = c_val is not None and sma20_val is not None and c_val < sma20_val
         break_sig_low = c_val is not None and sig_low_ref is not None and c_val < sig_low_ref
-        reclaim_sma20 = c_val is not None and sma20_val is not None and c_val >= sma20_val and (sig_low_ref === None if False else (sig_low_ref is None or c_val >= sig_low_ref))
+        reclaim_sma20 = (
+            c_val is not None
+            and sma20_val is not None
+            and c_val >= sma20_val
+            and (sig_low_ref is None or c_val >= sig_low_ref)
+        )
 
         bar_status = "UP_TREND" if in_up_trend else "NEUTRAL"
         bar_reason = "升勢中" if in_up_trend else "--"
         day_signal: Optional[str] = None
 
-        # 優先檢查是否出現新的「+DI 交叉翌日陽燭」訊號（即使已在升勢中亦會觸發並更新基準位）
         if new_up_trigger:
             was_up = in_up_trend
             bar_status = "UP_TODAY"
