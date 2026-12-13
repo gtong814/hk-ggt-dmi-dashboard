@@ -13,7 +13,7 @@ OUTPUT_JSON = "data.json"
 
 
 def normalize_hk_code(raw_code: Any) -> Optional[str]:
-    """將代號標準化為 5 位港股代號，例如 '1316' -> '01316'"""
+    """將代號標準化為 5 位港股代號，例如 '1030' -> '01030'"""
     if raw_code is None or (isinstance(raw_code, float) and np.isnan(raw_code)):
         return None
     s = str(raw_code).strip().upper().replace(".HK", "")
@@ -56,8 +56,8 @@ def load_stock_list() -> List[Dict[str, str]]:
                 return stocks
 
     fallback = [
-        ("01316", "耐世特"),
         ("01030", "新城發展"),
+        ("01316", "耐世特"),
         ("02272", "科拓股份"),
         ("06693", "赤峰黃金"),
         ("01177", "中國生物製藥"),
@@ -82,8 +82,8 @@ def clean_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     return sub
 
 
-def compute_dmi_adx(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
-    """使用 Wilder 平滑（RMA / EWM alpha=1/period）計算 +DI、-DI、ADX"""
+def compute_indicators(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
+    """使用 Wilder 平滑（EWM alpha=1/period, adjust=False）計算 +DI、-DI、ADX 與 20 SMA"""
     high = df["High"].astype(float)
     low = df["Low"].astype(float)
     close = df["Close"].astype(float)
@@ -105,8 +105,16 @@ def compute_dmi_adx(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
 
     alpha = 1.0 / period
     atr = tr.ewm(alpha=alpha, adjust=False).mean()
-    plus_di = 100.0 * pd.Series(plus_dm, index=df.index).ewm(alpha=alpha, adjust=False).mean() / atr.replace(0, np.nan)
-    minus_di = 100.0 * pd.Series(minus_dm, index=df.index).ewm(alpha=alpha, adjust=False).mean() / atr.replace(0, np.nan)
+    plus_di = (
+        100.0
+        * pd.Series(plus_dm, index=df.index).ewm(alpha=alpha, adjust=False).mean()
+        / atr.replace(0, np.nan)
+    )
+    minus_di = (
+        100.0
+        * pd.Series(minus_dm, index=df.index).ewm(alpha=alpha, adjust=False).mean()
+        / atr.replace(0, np.nan)
+    )
 
     di_sum = (plus_di + minus_di).replace(0, np.nan)
     dx = 100.0 * (plus_di - minus_di).abs() / di_sum
@@ -121,21 +129,21 @@ def compute_dmi_adx(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
     return out
 
 
-def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
+def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
     """
-    規則：
-    1. +DI 上穿 -DI 之後一日，如果收市是陽燭 (close > open) -> 轉升勢訊號 (UP_TODAY -> UP_TREND)，
-       記錄該轉升勢訊號燭最低價 (low) 為防守參考。
-    2. 升勢期間，股價收市跌穿 20 SMA (close < sma20) 或收市跌穿轉升勢訊號最低價 (close < sig_low)
-       -> 轉跌勢訊號 (DOWN_TODAY)。
+    同步 Pine v3 規則：
+    - 轉升勢：前一日 +DI 上穿 -DI，且當日收市為陽燭 (close > open) -> UP_TODAY，進入 UP_TREND，
+      記錄當日 low 為轉升勢訊號最低價 (sig_low) 及當日 close 為轉升收市價。
+    - 轉跌勢：升勢期間，收市跌穿 20 SMA (close < sma20) 或收市跌穿轉升勢訊號最低價 (close < sig_low)
+      -> DOWN_TODAY，退出 UP_TREND。
     """
     in_up_trend = False
-    entry_price: Optional[float] = None
-    entry_date: str = "--"
+    ref_date: str = "--"
+    ref_price: Optional[float] = None
     sig_low_ref: Optional[float] = None
     last_status = "NEUTRAL"
     last_reason = "--"
-    bars_payload: List[Dict[str, Any]] = []
+    all_bars: List[Dict[str, Any]] = []
 
     pdi_arr = df["plus_di"].to_numpy(dtype=float)
     mdi_arr = df["minus_di"].to_numpy(dtype=float)
@@ -161,14 +169,13 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
         sma20_val = float(sma20_arr[i]) if not np.isnan(sma20_arr[i]) else None
         pct_val = float(pct_arr[i]) if not np.isnan(pct_arr[i]) else None
 
-        # 前一日是否發生 +DI 上穿 -DI
         prev_cross_up = False
         if i >= 2 and not any(np.isnan(x) for x in [pdi_arr[i - 2], mdi_arr[i - 2], pdi_arr[i - 1], mdi_arr[i - 1]]):
             prev_cross_up = (pdi_arr[i - 2] <= mdi_arr[i - 2]) and (pdi_arr[i - 1] > mdi_arr[i - 1])
 
-        is_bull_bar = (c_val is not None and o_val is not None and c_val > o_val)
-        break_sma20 = (c_val is not None and sma20_val is not None and c_val < sma20_val)
-        break_sig_low = (c_val is not None and sig_low_ref is not None and c_val < sig_low_ref)
+        is_bull_bar = c_val is not None and o_val is not None and c_val > o_val
+        break_sma20 = c_val is not None and sma20_val is not None and c_val < sma20_val
+        break_sig_low = c_val is not None and sig_low_ref is not None and c_val < sig_low_ref
 
         bar_status = "UP_TREND" if in_up_trend else "NEUTRAL"
         bar_reason = "升勢中" if in_up_trend else "--"
@@ -189,17 +196,17 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
             if prev_cross_up and is_bull_bar and c_val is not None and l_val is not None:
                 bar_status = "UP_TODAY"
                 in_up_trend = True
-                entry_price = c_val
-                entry_date = date_str
+                ref_date = date_str
+                ref_price = c_val
                 sig_low_ref = l_val
                 bar_reason = "交叉翌日陽燭"
                 day_signal = f"{date_str}:UP"
 
         pnl_pct: Optional[float] = None
-        if (in_up_trend or bar_status == "DOWN_TODAY") and entry_price and entry_price != 0 and c_val is not None:
-            pnl_pct = round(((c_val - entry_price) / entry_price) * 100.0, 2)
+        if ref_price and ref_price != 0 and c_val is not None and (in_up_trend or bar_status == "DOWN_TODAY"):
+            pnl_pct = round(((c_val - ref_price) / ref_price) * 100.0, 2)
 
-        bars_payload.append({
+        all_bars.append({
             "date": date_str,
             "open": round(o_val, 3) if o_val is not None else None,
             "high": round(h_val, 3) if h_val is not None else None,
@@ -221,13 +228,14 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
             last_status = bar_status
             last_reason = bar_reason
 
-    latest = bars_payload[-1] if bars_payload else {}
-    recent_bars = bars_payload[-10:] if len(bars_payload) > 10 else bars_payload
-    # 只擷取最近 10 個交易日內出現的訊號
+    recent_bars = all_bars[-10:] if len(all_bars) > 10 else all_bars
     recent_signals = "; ".join([b["_signal"] for b in recent_bars if b.get("_signal")])
+    latest = all_bars[-1] if all_bars else {}
 
     clean_recent = [{k: v for k, v in b.items() if k != "_signal"} for b in recent_bars]
-    clean_candles = [{k: v for k, v in b.items() if k != "_signal"} for b in bars_payload[-90:]]
+    clean_candles = [{k: v for k, v in b.items() if k != "_signal"} for b in all_bars[-90:]]
+
+    has_active_or_exit = in_up_trend or last_status == "DOWN_TODAY"
 
     return {
         "status": last_status,
@@ -235,14 +243,16 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
         "close": latest.get("close"),
         "pct_change": latest.get("pct_change"),
         "sma20": latest.get("sma20"),
-        "stop_loss": latest.get("sig_low"),
         "sig_low": latest.get("sig_low"),
+        "stop_loss": latest.get("sig_low"),
         "plus_di": latest.get("plus_di"),
         "minus_di": latest.get("minus_di"),
         "adx": latest.get("adx"),
-        "buy_date": entry_date if (in_up_trend or last_status == "DOWN_TODAY") else "--",
-        "buy_price": round(entry_price, 3) if (entry_price is not None and (in_up_trend or last_status == "DOWN_TODAY")) else None,
-        "pnl_pct": latest.get("pnl_pct"),
+        "up_date": ref_date if has_active_or_exit else "--",
+        "up_price": round(ref_price, 3) if (has_active_or_exit and ref_price is not None) else None,
+        "buy_date": ref_date if has_active_or_exit else "--",
+        "buy_price": round(ref_price, 3) if (has_active_or_exit and ref_price is not None) else None,
+        "pnl_pct": latest.get("pnl_pct") if has_active_or_exit else None,
         "recent_10d_signals": recent_signals,
         "history_10d": clean_recent,
         "candles": clean_candles,
@@ -250,7 +260,7 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
 
 
 def download_batch(yf_codes: List[str]) -> Dict[str, pd.DataFrame]:
-    """批次下載日線資料（約 1 年長度確保 20 SMA 與 14 期 DMI/ADX 充分預熱）"""
+    """批次下載約 1 年日線資料"""
     if not yf_codes:
         return {}
     raw = yf.download(
@@ -308,11 +318,13 @@ def main() -> None:
                 "close": None,
                 "pct_change": None,
                 "sma20": None,
-                "stop_loss": None,
                 "sig_low": None,
+                "stop_loss": None,
                 "plus_di": None,
                 "minus_di": None,
                 "adx": None,
+                "up_date": "--",
+                "up_price": None,
                 "buy_date": "--",
                 "buy_price": None,
                 "pnl_pct": None,
@@ -322,8 +334,8 @@ def main() -> None:
             })
             continue
 
-        ind_df = compute_dmi_adx(df, period=14)
-        ev = evaluate_trend_strategy(ind_df)
+        ind_df = compute_indicators(df, period=14)
+        ev = evaluate_trend_v3(ind_df)
         output_items.append({
             "code": s["code"],
             "yf_code": s["yf_code"],
@@ -334,7 +346,7 @@ def main() -> None:
     now_hkt = datetime.now(HKT).strftime("%Y-%m-%d %H:%M:%S HKT")
     payload = {
         "updated_at": now_hkt,
-        "strategy": "HK-DMI Trend Signal v3 (Cross+1 Bull Candle -> Up; Close < 20 SMA or Signal Low -> Down)",
+        "strategy": "HK-DMI Trend Signal v3",
         "total": len(output_items),
         "data": output_items,
     }
