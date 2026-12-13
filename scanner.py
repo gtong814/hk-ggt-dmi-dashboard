@@ -131,16 +131,18 @@ def compute_indicators(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
 
 def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
     """
-    同步 Pine v3 規則：
+    規則：
     - 轉升勢：前一日 +DI 上穿 -DI，且當日收市為陽燭 (close > open) -> UP_TODAY，進入 UP_TREND，
       記錄當日 low 為轉升勢訊號最低價 (sig_low) 及當日 close 為轉升收市價。
     - 轉跌勢：升勢期間，收市跌穿 20 SMA (close < sma20) 或收市跌穿轉升勢訊號最低價 (close < sig_low)
-      -> DOWN_TODAY，退出 UP_TREND。
+      -> DOWN_TODAY，退出 UP_TREND，記錄 last_down_date。
+    - 重上 20 SMA 恢復升勢：非升勢期間，若收市重上或企穩 20 SMA (close >= sma20) 且未跌穿訊號低 -> 恢復 UP_TREND。
     """
     in_up_trend = False
     ref_date: str = "--"
     ref_price: Optional[float] = None
     sig_low_ref: Optional[float] = None
+    last_down_date: str = "--"
     last_status = "NEUTRAL"
     last_reason = "--"
     all_bars: List[Dict[str, Any]] = []
@@ -176,6 +178,7 @@ def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
         is_bull_bar = c_val is not None and o_val is not None and c_val > o_val
         break_sma20 = c_val is not None and sma20_val is not None and c_val < sma20_val
         break_sig_low = c_val is not None and sig_low_ref is not None and c_val < sig_low_ref
+        reclaim_sma20 = c_val is not None and sma20_val is not None and c_val >= sma20_val and (sig_low_ref is None or c_val >= sig_low_ref)
 
         bar_status = "UP_TREND" if in_up_trend else "NEUTRAL"
         bar_reason = "升勢中" if in_up_trend else "--"
@@ -185,6 +188,7 @@ def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
             if break_sma20 or break_sig_low:
                 bar_status = "DOWN_TODAY"
                 in_up_trend = False
+                last_down_date = date_str
                 if break_sma20 and break_sig_low:
                     bar_reason = "跌穿20SMA+訊號低"
                 elif break_sma20:
@@ -201,9 +205,13 @@ def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
                 sig_low_ref = l_val
                 bar_reason = "交叉翌日陽燭"
                 day_signal = f"{date_str}:UP"
+            elif reclaim_sma20 and ref_date != "--":
+                bar_status = "UP_TREND"
+                in_up_trend = True
+                bar_reason = "重上20SMA恢復升勢"
 
         pnl_pct: Optional[float] = None
-        if ref_price and ref_price != 0 and c_val is not None and (in_up_trend or bar_status == "DOWN_TODAY"):
+        if ref_price and ref_price != 0 and c_val is not None and ref_date != "--":
             pnl_pct = round(((c_val - ref_price) / ref_price) * 100.0, 2)
 
         all_bars.append({
@@ -235,8 +243,6 @@ def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
     clean_recent = [{k: v for k, v in b.items() if k != "_signal"} for b in recent_bars]
     clean_candles = [{k: v for k, v in b.items() if k != "_signal"} for b in all_bars[-90:]]
 
-    has_active_or_exit = in_up_trend or last_status == "DOWN_TODAY"
-
     return {
         "status": last_status,
         "exit_reason": last_reason,
@@ -248,11 +254,12 @@ def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
         "plus_di": latest.get("plus_di"),
         "minus_di": latest.get("minus_di"),
         "adx": latest.get("adx"),
-        "up_date": ref_date if has_active_or_exit else "--",
-        "up_price": round(ref_price, 3) if (has_active_or_exit and ref_price is not None) else None,
-        "buy_date": ref_date if has_active_or_exit else "--",
-        "buy_price": round(ref_price, 3) if (has_active_or_exit and ref_price is not None) else None,
-        "pnl_pct": latest.get("pnl_pct") if has_active_or_exit else None,
+        "up_date": ref_date,
+        "up_price": round(ref_price, 3) if ref_price is not None else None,
+        "buy_date": ref_date,
+        "buy_price": round(ref_price, 3) if ref_price is not None else None,
+        "last_down_date": last_down_date,
+        "pnl_pct": latest.get("pnl_pct"),
         "recent_10d_signals": recent_signals,
         "history_10d": clean_recent,
         "candles": clean_candles,
@@ -327,6 +334,7 @@ def main() -> None:
                 "up_price": None,
                 "buy_date": "--",
                 "buy_price": None,
+                "last_down_date": "--",
                 "pnl_pct": None,
                 "recent_10d_signals": "",
                 "history_10d": [],
@@ -346,7 +354,7 @@ def main() -> None:
     now_hkt = datetime.now(HKT).strftime("%Y-%m-%d %H:%M:%S HKT")
     payload = {
         "updated_at": now_hkt,
-        "strategy": "HK-DMI Trend Signal v3",
+        "strategy": "HK-DMI Trend Signal v3.1 (Reclaim 20 SMA -> Up Trend + Last Down Date)",
         "total": len(output_items),
         "data": output_items,
     }
