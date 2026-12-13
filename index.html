@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通 DMI 轉升／轉跌勢 Dashboard（同步 TradingView）</title>
+  <title>港股通 DMI 轉升／轉跌勢 Dashboard（HK-DMI v3）</title>
   <style>
     :root {
       --bg: #070e22;
@@ -245,7 +245,7 @@
     .b-hold { background: rgba(34, 197, 94, 0.12); color: #86efac; border: 1px solid rgba(134, 239, 172, 0.25); }
     .b-wait { background: rgba(245, 158, 11, 0.15); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.3); }
 
-    /* 過去 10 日展開面板 */
+    /* 逐日展開面板 */
     .history-panel {
       background: var(--card-2);
       padding: 14px 18px;
@@ -305,7 +305,7 @@
       <div>
         <div class="title-row">
           <h2>港股通 DMI 轉升／轉跌勢 Dashboard</h2>
-          <span class="pill pill-sky">Pine v3 同步邏輯</span>
+          <span class="pill pill-sky">HK-DMI v3</span>
           <span id="dataSourceBadge" class="pill pill-green">線上 data.json</span>
         </div>
         <div class="sub-desc">
@@ -352,7 +352,7 @@
       <div class="stat-card" data-filter="RECENT_10D" onclick="setFilter('RECENT_10D')">
         <div class="stat-label">近 10 日有訊號</div>
         <div class="stat-val" style="color:var(--amber);" id="statRecent">0</div>
-        <div class="stat-sub">含轉升／轉跌紀錄</div>
+        <div class="stat-sub">最近 10 日轉升／轉跌</div>
       </div>
     </div>
 
@@ -360,7 +360,7 @@
     <div class="controls">
       <div class="controls-row">
         <div class="controls-group">
-          <input id="searchInput" type="text" placeholder="搜尋代號或名稱（如 01316、06693、耐世特）" />
+          <input id="searchInput" type="text" placeholder="搜尋代號或名稱（如 01030、01316、新城發展）" />
           <button class="filter-btn active" data-filter="ALL" onclick="setFilter('ALL')">全部</button>
           <button class="filter-btn" data-filter="UP_TODAY" onclick="setFilter('UP_TODAY')">今日轉升勢</button>
           <button class="filter-btn" data-filter="DOWN_TODAY" onclick="setFilter('DOWN_TODAY')">今日轉跌勢</button>
@@ -384,7 +384,7 @@
       <div class="banner-bar">
         <div>
           <strong style="color:var(--blue);">同步規則說明：</strong>
-          +DI 上穿 -DI 後下一日收市陽燭 → <strong>轉升勢</strong>；收市 &lt; 20 SMA 或收市 &lt; 轉升勢訊號燭最低價 → <strong>轉跌勢</strong>。點擊股票列可展開逐日記錄。
+          +DI 上穿 -DI 之後一日收市陽燭 → <strong>轉升勢</strong>；收市 &lt; 20 SMA 或收市 &lt; 轉升勢訊號最低價 → <strong>轉跌勢</strong>。點擊股票列可展開逐日記錄。
         </div>
         <div id="visibleCount" style="font-weight:600;color:var(--text);">顯示 0 隻</div>
       </div>
@@ -481,10 +481,7 @@
       return `<span class="badge ${cls}">${label}</span>`;
     }
 
-    // 依 Pine v3 規則跑逐日狀態機：
-    // 1. +DI 上穿 -DI 之後一日，收市為陽燭 (close > open) -> 轉升勢，記錄當日 low 為訊號燭最低價
-    // 2. 升勢期間，收市跌穿 20 SMA 或收市跌穿轉升勢訊號最低價 -> 轉跌勢
-    function computePineV3ForItem(item) {
+    function evaluateItem(item) {
       const series = Array.isArray(item.candles) && item.candles.length
         ? item.candles
         : (Array.isArray(item.history_10d) && item.history_10d.length ? item.history_10d : null);
@@ -496,9 +493,13 @@
         else if (rawSt === "SELL_TODAY" || rawSt === "DOWN_TODAY") st = "DOWN_TODAY";
         else if (rawSt === "HOLD" || rawSt === "HOLDING" || rawSt === "UP_TREND") st = "UP_TREND";
 
+        const hasRef = st === "UP_TODAY" || st === "UP_TREND" || st === "DOWN_TODAY";
+        const upDate = hasRef ? (item.up_date || item.buy_date || "--") : "--";
+        const upPrice = hasRef ? toNum(item.up_price ?? item.buy_price) : null;
         const closeVal = toNum(item.close);
-        const buyVal = toNum(item.buy_price);
-        const pnlVal = toNum(item.pnl_pct) ?? ((closeVal !== null && buyVal && buyVal !== 0) ? ((closeVal - buyVal) / buyVal) * 100 : null);
+        const pnlVal = hasRef
+          ? (toNum(item.pnl_pct) ?? ((closeVal !== null && upPrice && upPrice !== 0) ? ((closeVal - upPrice) / upPrice) * 100 : null))
+          : null;
 
         return {
           status: st,
@@ -506,29 +507,27 @@
           close: closeVal,
           pct_change: toNum(item.pct_change),
           sma20: toNum(item.sma20),
-          sig_low: toNum(item.stop_loss ?? item.sig_low),
+          sig_low: toNum(item.sig_low ?? item.stop_loss),
           plus_di: toNum(item.plus_di),
           minus_di: toNum(item.minus_di),
           adx: toNum(item.adx),
-          up_date: item.buy_date || "--",
-          up_price: buyVal,
+          up_date: upDate,
+          up_price: upPrice,
           pnl_pct: pnlVal,
           signals_10d: item.recent_10d_signals || "",
           computedHistory: []
         };
       }
 
-      // 確保由舊到新排序
       const bars = [...series].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
       const closes = bars.map(b => toNum(b.close));
 
       let inUpTrend = false;
-      let entryPrice = null;
-      let entryDate = "--";
+      let refDate = "--";
+      let refPrice = null;
       let sigLowRef = null;
       let lastStatus = "NEUTRAL";
       let lastReason = "--";
-      const signalLog = [];
       const computedHistory = [];
 
       for (let i = 0; i < bars.length; i++) {
@@ -541,7 +540,6 @@
         const adxVal = toNum(b.adx);
         const pctChg = toNum(b.pct_change) ?? (i > 0 && closes[i - 1] ? ((c - closes[i - 1]) / closes[i - 1]) * 100 : null);
 
-        // 20 SMA
         let sma20Val = toNum(b.sma20);
         if (sma20Val === null && i >= 19) {
           let sum20 = 0;
@@ -553,7 +551,6 @@
           if (valid20) sma20Val = sum20 / 20;
         }
 
-        // 前一日是否有 +DI 上穿 -DI
         let prevCrossUp = false;
         if (i >= 2) {
           const prevPdi = toNum(bars[i - 1].plus_di);
@@ -565,12 +562,13 @@
           }
         }
 
-        const isBullBar = (c !== null && o !== null) ? (c > o) : false;
-        const breakSma20 = (c !== null && sma20Val !== null) ? (c < sma20Val) : false;
-        const breakSigLow = (c !== null && sigLowRef !== null) ? (c < sigLowRef) : false;
+        const isBullBar = c !== null && o !== null && c > o;
+        const breakSma20 = c !== null && sma20Val !== null && c < sma20Val;
+        const breakSigLow = c !== null && sigLowRef !== null && c < sigLowRef;
 
         let barStatus = inUpTrend ? "UP_TREND" : "NEUTRAL";
         let barReason = inUpTrend ? "升勢中" : "--";
+        let daySignal = null;
 
         if (inUpTrend) {
           if (breakSma20 || breakSigLow) {
@@ -579,36 +577,38 @@
             if (breakSma20 && breakSigLow) barReason = "跌穿20SMA+訊號低";
             else if (breakSma20) barReason = "跌穿20SMA";
             else barReason = "跌穿訊號燭低";
-            if (b.date) signalLog.push(`${b.date}:DOWN(${barReason})`);
+            daySignal = `${b.date || "--"}:DOWN(${barReason})`;
           }
         } else {
-          if (prevCrossUp && isBullBar) {
+          if (prevCrossUp && isBullBar && c !== null && l !== null) {
             barStatus = "UP_TODAY";
             inUpTrend = true;
-            entryPrice = c;
-            entryDate = b.date || "--";
+            refDate = b.date || "--";
+            refPrice = c;
             sigLowRef = l;
             barReason = "交叉翌日陽燭";
-            if (b.date) signalLog.push(`${b.date}:UP`);
+            daySignal = `${b.date || "--"}:UP`;
           }
         }
 
-        const pnlPct = ((inUpTrend || barStatus === "DOWN_TODAY") && entryPrice && entryPrice !== 0 && c !== null)
-          ? ((c - entryPrice) / entryPrice) * 100
+        const hasRef = inUpTrend || barStatus === "DOWN_TODAY";
+        const pnlPct = (hasRef && refPrice && refPrice !== 0 && c !== null)
+          ? ((c - refPrice) / refPrice) * 100
           : null;
 
         computedHistory.push({
           date: b.date || "--",
           close: c,
           pct_change: pctChg,
+          sma20: sma20Val,
+          sig_low: sigLowRef,
           plus_di: pdi,
           minus_di: mdi,
           adx: adxVal,
-          sma20: sma20Val,
-          sig_low: sigLowRef,
           status: barStatus,
           reason: barReason,
-          pnl_pct: pnlPct
+          pnl_pct: pnlPct,
+          _signal: daySignal
         });
 
         if (i === bars.length - 1) {
@@ -617,29 +617,31 @@
         }
       }
 
-      const lastBar = computedHistory[computedHistory.length - 1] || {};
-      const recent10 = signalLog.slice(-6).join("; ");
+      const last10 = computedHistory.slice(-10);
+      const recent10Signals = last10.map(x => x._signal).filter(Boolean).join("; ");
+      const latest = computedHistory[computedHistory.length - 1] || {};
+      const hasRefFinal = inUpTrend || lastStatus === "DOWN_TODAY";
 
       return {
         status: lastStatus,
         reason: lastReason,
-        close: lastBar.close ?? toNum(item.close),
-        pct_change: lastBar.pct_change ?? toNum(item.pct_change),
-        sma20: lastBar.sma20 ?? toNum(item.sma20),
-        sig_low: lastBar.sig_low ?? toNum(item.stop_loss),
-        plus_di: lastBar.plus_di ?? toNum(item.plus_di),
-        minus_di: lastBar.minus_di ?? toNum(item.minus_di),
-        adx: lastBar.adx ?? toNum(item.adx),
-        up_date: entryDate,
-        up_price: entryPrice,
-        pnl_pct: lastBar.pnl_pct ?? null,
-        signals_10d: recent10 || (item.recent_10d_signals || ""),
+        close: latest.close ?? toNum(item.close),
+        pct_change: latest.pct_change ?? toNum(item.pct_change),
+        sma20: latest.sma20 ?? toNum(item.sma20),
+        sig_low: latest.sig_low ?? toNum(item.sig_low ?? item.stop_loss),
+        plus_di: latest.plus_di ?? toNum(item.plus_di),
+        minus_di: latest.minus_di ?? toNum(item.minus_di),
+        adx: latest.adx ?? toNum(item.adx),
+        up_date: hasRefFinal ? refDate : "--",
+        up_price: hasRefFinal ? refPrice : null,
+        pnl_pct: hasRefFinal ? (latest.pnl_pct ?? null) : null,
+        signals_10d: recent10Signals,
         computedHistory
       };
     }
 
     function updateStats() {
-      const evaluated = allStocks.map(s => ({ item: s, v: computePineV3ForItem(s) }));
+      const evaluated = allStocks.map(s => ({ item: s, v: evaluateItem(s) }));
       document.getElementById("scannedCount").textContent = `${allStocks.length} 隻`;
       document.getElementById("statAll").textContent = allStocks.length;
       document.getElementById("statUpToday").textContent = evaluated.filter(x => x.v.status === "UP_TODAY").length;
@@ -677,8 +679,8 @@
 
     function renderHistorySubtable(item, v) {
       const hist = v.computedHistory && v.computedHistory.length
-        ? v.computedHistory
-        : (Array.isArray(item.history_10d) ? item.history_10d : []);
+        ? v.computedHistory.slice(-10)
+        : (Array.isArray(item.history_10d) ? item.history_10d.slice(-10) : []);
 
       if (!hist.length) {
         return `<div class="history-panel"><div class="history-title">暫無逐日記錄</div></div>`;
@@ -702,7 +704,7 @@
 
       return `
         <div class="history-panel">
-          <div class="history-title"><strong>${item.code} ${item.name}</strong> — 逐日狀態記錄（共 ${hist.length} 日）</div>
+          <div class="history-title"><strong>${item.code} ${item.name}</strong> — 最近 ${hist.length} 個交易日逐日記錄</div>
           <div style="overflow-x:auto;">
             <table class="history-table">
               <thead>
@@ -733,7 +735,7 @@
       const onlyStrongAdx = document.getElementById("adxFilterChk").checked;
       const tbody = document.getElementById("mainTbody");
 
-      let rows = allStocks.map(item => ({ item, v: computePineV3ForItem(item) })).filter(({ item, v }) => {
+      let rows = allStocks.map(item => ({ item, v: evaluateItem(item) })).filter(({ item, v }) => {
         let matchStatus = true;
         if (currentFilter === "RECENT_10D") {
           matchStatus = Boolean(v.signals_10d && String(v.signals_10d).trim() !== "");
