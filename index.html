@@ -332,7 +332,7 @@
       <div class="stat-card active-card" data-filter="ALL" onclick="setFilter('ALL')">
         <div class="stat-label">全部股票</div>
         <div class="stat-val" id="statAll">0</div>
-        <div class="stat-sub">點擊檢視全部</div>
+        <div class="stat-sub">4 種狀態總和</div>
       </div>
       <div class="stat-card" data-filter="UP_TODAY" onclick="setFilter('UP_TODAY')">
         <div class="stat-label">今日轉升勢</div>
@@ -349,10 +349,15 @@
         <div class="stat-val" style="color:#86efac;" id="statUpTrend">0</div>
         <div class="stat-sub">追蹤 20 SMA / 訊號低</div>
       </div>
+      <div class="stat-card" data-filter="NEUTRAL" onclick="setFilter('NEUTRAL')">
+        <div class="stat-label">中性／觀望</div>
+        <div class="stat-val" style="color:var(--muted);" id="statNeutral">0</div>
+        <div class="stat-sub">未處於升勢或當日轉訊</div>
+      </div>
       <div class="stat-card" data-filter="RECENT_10D" onclick="setFilter('RECENT_10D')">
-        <div class="stat-label">近 10 日有訊號</div>
+        <div class="stat-label">近 10 日有訊號（獨立計數）</div>
         <div class="stat-val" style="color:var(--amber);" id="statRecent">0</div>
-        <div class="stat-sub">最近 10 日轉升／轉跌</div>
+        <div class="stat-sub">不計入上方 4 類總和</div>
       </div>
     </div>
 
@@ -384,7 +389,7 @@
       <div class="banner-bar">
         <div>
           <strong style="color:var(--blue);">同步規則說明：</strong>
-          +DI 上穿 -DI 之後一日收市陽燭 → <strong>轉升勢</strong>；收市 &lt; 20 SMA 或收市 &lt; 轉升勢訊號最低價 → <strong>轉跌勢</strong>。點擊股票列可展開逐日記錄。
+          +DI 上穿 -DI 後下一日收市陽燭 → <strong>轉升勢</strong>；收市 &lt; 20 SMA 或收市 &lt; 轉升勢訊號最低價 → <strong>轉跌勢</strong>。點擊股票列可展開逐日記錄。
         </div>
         <div id="visibleCount" style="font-weight:600;color:var(--text);">顯示 0 隻</div>
       </div>
@@ -647,6 +652,7 @@
       document.getElementById("statUpToday").textContent = evaluated.filter(x => x.v.status === "UP_TODAY").length;
       document.getElementById("statDownToday").textContent = evaluated.filter(x => x.v.status === "DOWN_TODAY").length;
       document.getElementById("statUpTrend").textContent = evaluated.filter(x => x.v.status === "UP_TREND").length;
+      document.getElementById("statNeutral").textContent = evaluated.filter(x => x.v.status === "NEUTRAL").length;
       document.getElementById("statRecent").textContent = evaluated.filter(
         x => x.v.signals_10d && String(x.v.signals_10d).trim() !== ""
       ).length;
