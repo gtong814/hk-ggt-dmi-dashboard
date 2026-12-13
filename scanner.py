@@ -13,7 +13,7 @@ OUTPUT_JSON = "data.json"
 
 
 def normalize_hk_code(raw_code: Any) -> Optional[str]:
-    """將代號標準化為 5 位港股代號，例如 '1030' -> '01030'"""
+    """將代號標準化為 5 位港股代號，例如 '6693' 或 '6693.hk' -> '06693'"""
     if raw_code is None or (isinstance(raw_code, float) and np.isnan(raw_code)):
         return None
     s = str(raw_code).strip().upper().replace(".HK", "")
@@ -24,7 +24,7 @@ def normalize_hk_code(raw_code: Any) -> Optional[str]:
 
 
 def load_stock_list() -> List[Dict[str, str]]:
-    """優先由本地 Excel 讀取港股通名單；若找不到則使用少量預設測試標的"""
+    """優先由本地 Excel 讀取港股通名單；若找不到則使用預設測試標的（含 06693 赤峰黃金）"""
     for path in EXCEL_CANDIDATES:
         if os.path.exists(path):
             df = pd.read_excel(path)
@@ -56,10 +56,10 @@ def load_stock_list() -> List[Dict[str, str]]:
                 return stocks
 
     fallback = [
+        ("06693", "赤峰黃金"),
         ("01030", "新城發展"),
         ("01316", "耐世特"),
         ("02272", "科拓股份"),
-        ("06693", "赤峰黃金"),
         ("01177", "中國生物製藥"),
         ("02800", "盈富基金"),
     ]
