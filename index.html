@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通 DMI 策略優化 Dashboard</title>
+  <title>港股通 DMI 轉升／轉跌勢 Dashboard（同步 TradingView）</title>
   <style>
     :root {
       --bg: #070e22;
@@ -75,7 +75,7 @@
       font-size: 13px;
       color: var(--muted);
       margin-top: 6px;
-      line-height: 1.5;
+      line-height: 1.55;
     }
     .meta-group {
       display: flex;
@@ -102,7 +102,7 @@
     /* 統計卡片 */
     .summary-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
       gap: 12px;
       margin-bottom: 14px;
     }
@@ -179,7 +179,7 @@
       color: var(--green);
       font-weight: 600;
     }
-    label.checkbox-wrap, .range-wrap {
+    label.checkbox-wrap {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -304,15 +304,13 @@
     <div class="header-bar">
       <div>
         <div class="title-row">
-          <h2>港股通 DMI 策略優化 Dashboard</h2>
-          <span class="pill pill-sky">Skill: hk-dmi-strategy v2</span>
+          <h2>港股通 DMI 轉升／轉跌勢 Dashboard</h2>
+          <span class="pill pill-sky">Pine v3 同步邏輯</span>
           <span id="dataSourceBadge" class="pill pill-green">線上 data.json</span>
         </div>
         <div class="sub-desc">
-          基準規則：<span class="up">+DI 上穿 -DI</span> 後首支陽燭買入，收市跌穿買入燭最低價賣出 ｜
-          優化規則：<span style="color:var(--blue);font-weight:600;">ADX ≥ 20</span> 動能濾網 +
-          <span style="color:var(--blue);font-weight:600;">量比 ≥ 1.2x</span> 確認 +
-          <span style="color:var(--blue);font-weight:600;">三段式動態移動止賺</span>（+10% 保本、+15% 追蹤止賺）
+          <strong>轉升勢</strong>：<span class="up">+DI 上穿 -DI 之後一日</span> 收市為陽燭（<code>close &gt; open</code>），記錄訊號燭最低價為防守參考 ｜
+          <strong>轉跌勢</strong>：<span class="down">收市跌穿 20 SMA</span> <strong>或</strong> <span class="down">收市跌穿轉升勢訊號最低價</span>
         </div>
       </div>
       <div class="meta-group">
@@ -336,30 +334,25 @@
         <div class="stat-val" id="statAll">0</div>
         <div class="stat-sub">點擊檢視全部</div>
       </div>
-      <div class="stat-card" data-filter="BUY_TODAY" onclick="setFilter('BUY_TODAY')">
-        <div class="stat-label">今日買入訊號</div>
-        <div class="stat-val up" id="statBuy">0</div>
-        <div class="stat-sub">陽燭確認突破</div>
+      <div class="stat-card" data-filter="UP_TODAY" onclick="setFilter('UP_TODAY')">
+        <div class="stat-label">今日轉升勢</div>
+        <div class="stat-val up" id="statUpToday">0</div>
+        <div class="stat-sub">+DI 交叉翌日陽燭</div>
       </div>
-      <div class="stat-card" data-filter="SELL_TODAY" onclick="setFilter('SELL_TODAY')">
-        <div class="stat-label">今日賣出訊號</div>
-        <div class="stat-val down" id="statSell">0</div>
-        <div class="stat-sub">跌破防守／止賺</div>
+      <div class="stat-card" data-filter="DOWN_TODAY" onclick="setFilter('DOWN_TODAY')">
+        <div class="stat-label">今日轉跌勢</div>
+        <div class="stat-val down" id="statDownToday">0</div>
+        <div class="stat-sub">跌穿 20 SMA 或訊號低</div>
       </div>
-      <div class="stat-card" data-filter="HOLDING" onclick="setFilter('HOLDING')">
-        <div class="stat-label">持倉中</div>
-        <div class="stat-val" style="color:#86efac;" id="statHold">0</div>
-        <div class="stat-sub">追蹤防守位中</div>
+      <div class="stat-card" data-filter="UP_TREND" onclick="setFilter('UP_TREND')">
+        <div class="stat-label">升勢維持中</div>
+        <div class="stat-val" style="color:#86efac;" id="statUpTrend">0</div>
+        <div class="stat-sub">追蹤 20 SMA / 訊號低</div>
       </div>
       <div class="stat-card" data-filter="RECENT_10D" onclick="setFilter('RECENT_10D')">
         <div class="stat-label">近 10 日有訊號</div>
         <div class="stat-val" style="color:var(--amber);" id="statRecent">0</div>
-        <div class="stat-sub">含 BUY / SELL 紀錄</div>
-      </div>
-      <div class="stat-card" data-filter="HIGH_SCORE" onclick="setFilter('HIGH_SCORE')">
-        <div class="stat-label">優化高分 ≥ 70</div>
-        <div class="stat-val" style="color:var(--blue);" id="statHighScore">0</div>
-        <div class="stat-sub">趨勢＋量能雙強</div>
+        <div class="stat-sub">含轉升／轉跌紀錄</div>
       </div>
     </div>
 
@@ -367,40 +360,31 @@
     <div class="controls">
       <div class="controls-row">
         <div class="controls-group">
-          <input id="searchInput" type="text" placeholder="搜尋代號或名稱（如 06693、01177、騰訊）" />
+          <input id="searchInput" type="text" placeholder="搜尋代號或名稱（如 01316、06693、耐世特）" />
           <button class="filter-btn active" data-filter="ALL" onclick="setFilter('ALL')">全部</button>
-          <button class="filter-btn" data-filter="BUY_TODAY" onclick="setFilter('BUY_TODAY')">今日買入</button>
-          <button class="filter-btn" data-filter="SELL_TODAY" onclick="setFilter('SELL_TODAY')">今日賣出</button>
-          <button class="filter-btn" data-filter="HOLDING" onclick="setFilter('HOLDING')">持倉中</button>
-          <button class="filter-btn" data-filter="WAIT" onclick="setFilter('WAIT')">觀望</button>
+          <button class="filter-btn" data-filter="UP_TODAY" onclick="setFilter('UP_TODAY')">今日轉升勢</button>
+          <button class="filter-btn" data-filter="DOWN_TODAY" onclick="setFilter('DOWN_TODAY')">今日轉跌勢</button>
+          <button class="filter-btn" data-filter="UP_TREND" onclick="setFilter('UP_TREND')">升勢維持中</button>
+          <button class="filter-btn" data-filter="NEUTRAL" onclick="setFilter('NEUTRAL')">中性／觀望</button>
           <button class="filter-btn" data-filter="RECENT_10D" onclick="setFilter('RECENT_10D')">近10日有訊號</button>
-          <button class="filter-btn" data-filter="HIGH_SCORE" onclick="setFilter('HIGH_SCORE')">高分 ≥ 70</button>
         </div>
 
         <div class="controls-group">
-          <button id="modeOptBtn" class="active" onclick="setStrategyMode('OPTIMIZED')">優化策略（移動止賺＋評分）</button>
-          <button id="modeBaseBtn" onclick="setStrategyMode('BASELINE')">基準策略（原始買賣）</button>
-
+          <label class="checkbox-wrap">
+            <input type="checkbox" id="aboveSma20Chk" />
+            只看收市 ≥ 20 SMA
+          </label>
           <label class="checkbox-wrap">
             <input type="checkbox" id="adxFilterChk" />
             只看 ADX ≥ 20
           </label>
-          <label class="checkbox-wrap">
-            <input type="checkbox" id="volFilterChk" />
-            量比 ≥ 1.2x
-          </label>
-          <div class="range-wrap">
-            <span>最低評分:</span>
-            <input id="minScoreRange" type="range" min="0" max="90" step="5" value="0" style="width:76px;" />
-            <strong id="minScoreVal" style="color:var(--blue);min-width:20px;text-align:right;">0</strong>
-          </div>
         </div>
       </div>
 
       <div class="banner-bar">
-        <div id="strategyBanner">
-          <strong style="color:var(--blue);">目前檢視【優化策略模式】：</strong>
-          防守位自動套用三段式動態移動止賺（浮盈 ≥ 10% 推至保本價 +0.5%，浮盈 ≥ 15% 啟用 2.5×ATR 追蹤止賺），並計算 0–100 訊號品質分。
+        <div>
+          <strong style="color:var(--blue);">同步規則說明：</strong>
+          +DI 上穿 -DI 後下一日收市陽燭 → <strong>轉升勢</strong>；收市 &lt; 20 SMA 或收市 &lt; 轉升勢訊號燭最低價 → <strong>轉跌勢</strong>。點擊股票列可展開逐日記錄。
         </div>
         <div id="visibleCount" style="font-weight:600;color:var(--text);">顯示 0 隻</div>
       </div>
@@ -414,18 +398,18 @@
             <th>展開</th>
             <th>代號</th>
             <th>名稱</th>
-            <th>狀態</th>
-            <th class="sortable" onclick="toggleSort('score')">品質分 <span id="sort_score"></span></th>
+            <th>趨勢狀態</th>
+            <th>說明／觸發原因</th>
             <th class="sortable" onclick="toggleSort('close')">收市價 <span id="sort_close"></span></th>
             <th class="sortable" onclick="toggleSort('pct_change')">單日升跌% <span id="sort_pct_change"></span></th>
-            <th class="sortable" onclick="toggleSort('vol_ratio')">量比 <span id="sort_vol_ratio"></span></th>
+            <th class="sortable" onclick="toggleSort('sma20')">20 SMA <span id="sort_sma20"></span></th>
+            <th class="sortable" onclick="toggleSort('sig_low')">訊號燭最低 <span id="sort_sig_low"></span></th>
             <th class="sortable" onclick="toggleSort('plus_di')">+DI <span id="sort_plus_di"></span></th>
             <th class="sortable" onclick="toggleSort('minus_di')">-DI <span id="sort_minus_di"></span></th>
             <th class="sortable" onclick="toggleSort('adx')">ADX <span id="sort_adx"></span></th>
-            <th>買入日期</th>
-            <th>買入價</th>
-            <th>動態防守位</th>
-            <th class="sortable" onclick="toggleSort('display_pnl')">盈虧% <span id="sort_display_pnl"></span></th>
+            <th>轉升日期</th>
+            <th>轉升收市價</th>
+            <th class="sortable" onclick="toggleSort('pnl_pct')">盈虧% <span id="sort_pnl_pct"></span></th>
             <th>近10日訊號</th>
           </tr>
         </thead>
@@ -459,115 +443,211 @@
     let allStocks = [];
     let currentFiltered = [];
     let currentFilter = "ALL";
-    let strategyMode = "OPTIMIZED"; // "OPTIMIZED" | "BASELINE"
     let sortKey = null;
     let sortAsc = false;
     const expandedCodes = new Set();
 
-    // 統一正規化狀態：同時兼容 "HOLD"、"HOLDING"、"持倉中" 等寫法
-    function normalizeStatus(rawStatus) {
-      if (!rawStatus) return "WAIT";
-      const s = String(rawStatus).trim().toUpperCase();
-      if (s === "HOLD" || s === "HOLDING" || rawStatus === "持倉中") return "HOLD";
-      if (s === "BUY_TODAY" || rawStatus === "今日買入") return "BUY_TODAY";
-      if (s === "SELL_TODAY" || rawStatus === "今日賣出") return "SELL_TODAY";
-      if (s === "BUY" || rawStatus === "買入訊號") return "BUY";
-      if (s === "SELL" || rawStatus === "賣出訊號") return "SELL";
-      if (s === "WAIT" || rawStatus === "觀望") return "WAIT";
-      return s;
-    }
-
-    // 依策略模式取得對應欄位
-    function getItemView(item) {
-      const isOpt = strategyMode === "OPTIMIZED";
-      const rawStatus = isOpt
-        ? (item.opt_status ?? item.status ?? item.base_status)
-        : (item.base_status ?? item.status ?? item.opt_status);
-      const status = normalizeStatus(rawStatus);
-
-      const buyDate = isOpt
-        ? (item.opt_buy_date ?? item.buy_date ?? "--")
-        : (item.base_buy_date ?? item.buy_date ?? "--");
-
-      const buyPrice = isOpt
-        ? (item.opt_buy_price ?? item.buy_price)
-        : (item.base_buy_price ?? item.buy_price);
-
-      const stopLoss = isOpt
-        ? (item.opt_stop_loss ?? item.trailing_stop ?? item.stop_loss)
-        : (item.base_stop_loss ?? item.stop_loss);
-
-      const pnlPct = isOpt
-        ? (item.opt_pnl_pct ?? item.pnl_pct)
-        : (item.base_pnl_pct ?? item.pnl_pct);
-
-      const score = Number(item.quality_score ?? item.score ?? 0);
-      const volRatio = Number(item.vol_ratio ?? item.volume_ratio ?? 1);
-      const exitReason = isOpt ? (item.exit_reason || item.stop_mode || "") : "";
-
-      return {
-        status,
-        buyDate: buyDate || "--",
-        buyPrice,
-        stopLoss,
-        display_pnl: pnlPct,
-        score: Number.isNaN(score) ? 0 : score,
-        vol_ratio: Number.isNaN(volRatio) ? 1 : volRatio,
-        exitReason
-      };
-    }
-
-    function fmtNum(v, digits = 2, suffix = "") {
-      if (v === null || v === undefined || v === "") return "--";
+    function toNum(v) {
+      if (v === null || v === undefined || v === "") return null;
       const n = Number(v);
-      return Number.isNaN(n) ? "--" : `${n.toFixed(digits)}${suffix}`;
+      return Number.isNaN(n) ? null : n;
+    }
+
+    function fmtNum(v, digits = 3, suffix = "") {
+      const n = toNum(v);
+      return n === null ? "--" : `${n.toFixed(digits)}${suffix}`;
     }
 
     function colorClass(v) {
-      if (v === null || v === undefined || v === "") return "";
-      const n = Number(v);
-      if (Number.isNaN(n) || n === 0) return "";
+      const n = toNum(v);
+      if (n === null || n === 0) return "";
       return n > 0 ? "up" : "down";
     }
 
     function fmtSigned(v, digits = 2, suffix = "") {
-      if (v === null || v === undefined || v === "") return "--";
-      const n = Number(v);
-      if (Number.isNaN(n)) return "--";
+      const n = toNum(v);
+      if (n === null) return "--";
       return `${n > 0 ? "+" : ""}${n.toFixed(digits)}${suffix}`;
     }
 
     function statusBadge(st) {
-      const norm = normalizeStatus(st);
       const map = {
-        BUY_TODAY: ["今日買入", "b-buy"],
-        BUY: ["買入訊號", "b-buy"],
-        SELL_TODAY: ["今日賣出", "b-sell"],
-        SELL: ["賣出訊號", "b-sell"],
-        HOLD: ["HOLD", "b-hold"],
-        WAIT: ["觀望", "b-wait"],
+        UP_TODAY:   ["今日轉升勢", "b-buy"],
+        DOWN_TODAY: ["今日轉跌勢", "b-sell"],
+        UP_TREND:   ["升勢維持中", "b-hold"],
+        NEUTRAL:    ["中性／觀望", "b-wait"],
       };
-      const [label, cls] = map[norm] || [st || "--", "b-wait"];
+      const [label, cls] = map[st] || [st || "中性／觀望", "b-wait"];
       return `<span class="badge ${cls}">${label}</span>`;
     }
 
-    function scoreBadge(score) {
-      const n = Number(score) || 0;
-      const cls = n >= 70 ? "b-buy" : (n >= 50 ? "b-wait" : "b-wait");
-      return `<span class="badge ${cls}">${Math.round(n)} 分</span>`;
+    // 依 Pine v3 規則跑逐日狀態機：
+    // 1. +DI 上穿 -DI 之後一日，收市為陽燭 (close > open) -> 轉升勢，記錄當日 low 為訊號燭最低價
+    // 2. 升勢期間，收市跌穿 20 SMA 或收市跌穿轉升勢訊號最低價 -> 轉跌勢
+    function computePineV3ForItem(item) {
+      const series = Array.isArray(item.candles) && item.candles.length
+        ? item.candles
+        : (Array.isArray(item.history_10d) && item.history_10d.length ? item.history_10d : null);
+
+      if (!series) {
+        const rawSt = String(item.status || "").toUpperCase();
+        let st = "NEUTRAL";
+        if (rawSt === "BUY_TODAY" || rawSt === "UP_TODAY") st = "UP_TODAY";
+        else if (rawSt === "SELL_TODAY" || rawSt === "DOWN_TODAY") st = "DOWN_TODAY";
+        else if (rawSt === "HOLD" || rawSt === "HOLDING" || rawSt === "UP_TREND") st = "UP_TREND";
+
+        const closeVal = toNum(item.close);
+        const buyVal = toNum(item.buy_price);
+        const pnlVal = toNum(item.pnl_pct) ?? ((closeVal !== null && buyVal && buyVal !== 0) ? ((closeVal - buyVal) / buyVal) * 100 : null);
+
+        return {
+          status: st,
+          reason: item.exit_reason || (st === "UP_TODAY" ? "交叉翌日陽燭" : st === "UP_TREND" ? "升勢中" : "--"),
+          close: closeVal,
+          pct_change: toNum(item.pct_change),
+          sma20: toNum(item.sma20),
+          sig_low: toNum(item.stop_loss ?? item.sig_low),
+          plus_di: toNum(item.plus_di),
+          minus_di: toNum(item.minus_di),
+          adx: toNum(item.adx),
+          up_date: item.buy_date || "--",
+          up_price: buyVal,
+          pnl_pct: pnlVal,
+          signals_10d: item.recent_10d_signals || "",
+          computedHistory: []
+        };
+      }
+
+      // 確保由舊到新排序
+      const bars = [...series].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+      const closes = bars.map(b => toNum(b.close));
+
+      let inUpTrend = false;
+      let entryPrice = null;
+      let entryDate = "--";
+      let sigLowRef = null;
+      let lastStatus = "NEUTRAL";
+      let lastReason = "--";
+      const signalLog = [];
+      const computedHistory = [];
+
+      for (let i = 0; i < bars.length; i++) {
+        const b = bars[i];
+        const c = toNum(b.close);
+        const o = toNum(b.open) ?? toNum(b.prev_close) ?? c;
+        const l = toNum(b.low) ?? c;
+        const pdi = toNum(b.plus_di);
+        const mdi = toNum(b.minus_di);
+        const adxVal = toNum(b.adx);
+        const pctChg = toNum(b.pct_change) ?? (i > 0 && closes[i - 1] ? ((c - closes[i - 1]) / closes[i - 1]) * 100 : null);
+
+        // 20 SMA
+        let sma20Val = toNum(b.sma20);
+        if (sma20Val === null && i >= 19) {
+          let sum20 = 0;
+          let valid20 = true;
+          for (let k = i - 19; k <= i; k++) {
+            if (closes[k] === null) { valid20 = false; break; }
+            sum20 += closes[k];
+          }
+          if (valid20) sma20Val = sum20 / 20;
+        }
+
+        // 前一日是否有 +DI 上穿 -DI
+        let prevCrossUp = false;
+        if (i >= 2) {
+          const prevPdi = toNum(bars[i - 1].plus_di);
+          const prevMdi = toNum(bars[i - 1].minus_di);
+          const prev2Pdi = toNum(bars[i - 2].plus_di);
+          const prev2Mdi = toNum(bars[i - 2].minus_di);
+          if (pdi !== null && mdi !== null && prevPdi !== null && prevMdi !== null && prev2Pdi !== null && prev2Mdi !== null) {
+            prevCrossUp = (prev2Pdi <= prev2Mdi) && (prevPdi > prevMdi);
+          }
+        }
+
+        const isBullBar = (c !== null && o !== null) ? (c > o) : false;
+        const breakSma20 = (c !== null && sma20Val !== null) ? (c < sma20Val) : false;
+        const breakSigLow = (c !== null && sigLowRef !== null) ? (c < sigLowRef) : false;
+
+        let barStatus = inUpTrend ? "UP_TREND" : "NEUTRAL";
+        let barReason = inUpTrend ? "升勢中" : "--";
+
+        if (inUpTrend) {
+          if (breakSma20 || breakSigLow) {
+            barStatus = "DOWN_TODAY";
+            inUpTrend = false;
+            if (breakSma20 && breakSigLow) barReason = "跌穿20SMA+訊號低";
+            else if (breakSma20) barReason = "跌穿20SMA";
+            else barReason = "跌穿訊號燭低";
+            if (b.date) signalLog.push(`${b.date}:DOWN(${barReason})`);
+          }
+        } else {
+          if (prevCrossUp && isBullBar) {
+            barStatus = "UP_TODAY";
+            inUpTrend = true;
+            entryPrice = c;
+            entryDate = b.date || "--";
+            sigLowRef = l;
+            barReason = "交叉翌日陽燭";
+            if (b.date) signalLog.push(`${b.date}:UP`);
+          }
+        }
+
+        const pnlPct = ((inUpTrend || barStatus === "DOWN_TODAY") && entryPrice && entryPrice !== 0 && c !== null)
+          ? ((c - entryPrice) / entryPrice) * 100
+          : null;
+
+        computedHistory.push({
+          date: b.date || "--",
+          close: c,
+          pct_change: pctChg,
+          plus_di: pdi,
+          minus_di: mdi,
+          adx: adxVal,
+          sma20: sma20Val,
+          sig_low: sigLowRef,
+          status: barStatus,
+          reason: barReason,
+          pnl_pct: pnlPct
+        });
+
+        if (i === bars.length - 1) {
+          lastStatus = barStatus;
+          lastReason = barReason;
+        }
+      }
+
+      const lastBar = computedHistory[computedHistory.length - 1] || {};
+      const recent10 = signalLog.slice(-6).join("; ");
+
+      return {
+        status: lastStatus,
+        reason: lastReason,
+        close: lastBar.close ?? toNum(item.close),
+        pct_change: lastBar.pct_change ?? toNum(item.pct_change),
+        sma20: lastBar.sma20 ?? toNum(item.sma20),
+        sig_low: lastBar.sig_low ?? toNum(item.stop_loss),
+        plus_di: lastBar.plus_di ?? toNum(item.plus_di),
+        minus_di: lastBar.minus_di ?? toNum(item.minus_di),
+        adx: lastBar.adx ?? toNum(item.adx),
+        up_date: entryDate,
+        up_price: entryPrice,
+        pnl_pct: lastBar.pnl_pct ?? null,
+        signals_10d: recent10 || (item.recent_10d_signals || ""),
+        computedHistory
+      };
     }
 
     function updateStats() {
-      const views = allStocks.map(s => ({ item: s, v: getItemView(s) }));
+      const evaluated = allStocks.map(s => ({ item: s, v: computePineV3ForItem(s) }));
       document.getElementById("scannedCount").textContent = `${allStocks.length} 隻`;
       document.getElementById("statAll").textContent = allStocks.length;
-      document.getElementById("statBuy").textContent = views.filter(x => x.v.status === "BUY_TODAY").length;
-      document.getElementById("statSell").textContent = views.filter(x => x.v.status === "SELL_TODAY").length;
-      document.getElementById("statHold").textContent = views.filter(x => x.v.status === "HOLD").length;
-      document.getElementById("statRecent").textContent = views.filter(
-        x => x.item.recent_10d_signals && String(x.item.recent_10d_signals).trim() !== ""
+      document.getElementById("statUpToday").textContent = evaluated.filter(x => x.v.status === "UP_TODAY").length;
+      document.getElementById("statDownToday").textContent = evaluated.filter(x => x.v.status === "DOWN_TODAY").length;
+      document.getElementById("statUpTrend").textContent = evaluated.filter(x => x.v.status === "UP_TREND").length;
+      document.getElementById("statRecent").textContent = evaluated.filter(
+        x => x.v.signals_10d && String(x.v.signals_10d).trim() !== ""
       ).length;
-      document.getElementById("statHighScore").textContent = views.filter(x => x.v.score >= 70).length;
     }
 
     function setFilter(filterName) {
@@ -581,34 +661,6 @@
       renderTable();
     }
 
-    function setStrategyMode(mode) {
-      strategyMode = mode;
-      document.getElementById("modeOptBtn").classList.toggle("active", mode === "OPTIMIZED");
-      document.getElementById("modeBaseBtn").classList.toggle("active", mode === "BASELINE");
-
-      const banner = document.getElementById("strategyBanner");
-      if (mode === "OPTIMIZED") {
-        banner.innerHTML = `
-          <div>
-            <strong style="color:var(--blue);">目前檢視【優化策略模式】：</strong>
-            防守位自動套用三段式動態移動止賺（浮盈 ≥ 10% 推至保本價 +0.5%，浮盈 ≥ 15% 啟用 2.5×ATR 追蹤止賺），並計算 0–100 訊號品質分。
-          </div>
-          <div id="visibleCount" style="font-weight:600;color:var(--text);">顯示 ${currentFiltered.length} 隻</div>
-        `;
-      } else {
-        banner.innerHTML = `
-          <div>
-            <strong style="color:var(--amber);">目前檢視【基準策略模式】：</strong>
-            +DI 上穿 -DI 後首支陽燭買入，收市價低於買入訊號燭最低價（固定防守位）賣出。
-          </div>
-          <div id="visibleCount" style="font-weight:600;color:var(--text);">顯示 ${currentFiltered.length} 隻</div>
-        `;
-      }
-
-      updateStats();
-      renderTable();
-    }
-
     function toggleSort(key) {
       if (sortKey === key) {
         sortAsc = !sortAsc;
@@ -616,17 +668,20 @@
         sortKey = key;
         sortAsc = false;
       }
-      ["score", "close", "pct_change", "vol_ratio", "plus_di", "minus_di", "adx", "display_pnl"].forEach(k => {
+      ["close", "pct_change", "sma20", "sig_low", "plus_di", "minus_di", "adx", "pnl_pct"].forEach(k => {
         const el = document.getElementById(`sort_${k}`);
         if (el) el.textContent = k === sortKey ? (sortAsc ? "▲" : "▼") : "";
       });
       renderTable();
     }
 
-    function renderHistorySubtable(item) {
-      const hist = Array.isArray(item.history_10d) ? item.history_10d : [];
+    function renderHistorySubtable(item, v) {
+      const hist = v.computedHistory && v.computedHistory.length
+        ? v.computedHistory
+        : (Array.isArray(item.history_10d) ? item.history_10d : []);
+
       if (!hist.length) {
-        return `<div class="history-panel"><div class="history-title">暫無過去 10 日逐日記錄</div></div>`;
+        return `<div class="history-panel"><div class="history-title">暫無逐日記錄</div></div>`;
       }
 
       const rowsHtml = [...hist].reverse().map(h => `
@@ -634,20 +689,20 @@
           <td>${h.date ?? "--"}</td>
           <td>${fmtNum(h.close, 3)}</td>
           <td class="${colorClass(h.pct_change)}">${fmtSigned(h.pct_change, 2, "%")}</td>
+          <td>${fmtNum(h.sma20, 3)}</td>
+          <td>${fmtNum(h.sig_low, 3)}</td>
           <td>${fmtNum(h.plus_di, 2)}</td>
           <td>${fmtNum(h.minus_di, 2)}</td>
           <td>${fmtNum(h.adx, 2)}</td>
           <td>${statusBadge(h.status)}</td>
-          <td>${h.buy_date || "--"}</td>
-          <td>${fmtNum(h.buy_price, 3)}</td>
-          <td>${fmtNum(h.stop_loss ?? h.trailing_stop, 3)}</td>
+          <td>${h.reason || "--"}</td>
           <td class="${colorClass(h.pnl_pct)}">${fmtSigned(h.pnl_pct, 2, "%")}</td>
         </tr>
       `).join("");
 
       return `
         <div class="history-panel">
-          <div class="history-title"><strong>${item.code} ${item.name}</strong> — 過去 ${hist.length} 個交易日逐日記錄</div>
+          <div class="history-title"><strong>${item.code} ${item.name}</strong> — 逐日狀態記錄（共 ${hist.length} 日）</div>
           <div style="overflow-x:auto;">
             <table class="history-table">
               <thead>
@@ -655,13 +710,13 @@
                   <th>日期</th>
                   <th>收市價</th>
                   <th>升跌%</th>
+                  <th>20 SMA</th>
+                  <th>訊號燭最低</th>
                   <th>+DI</th>
                   <th>-DI</th>
                   <th>ADX</th>
                   <th>當日狀態</th>
-                  <th>買入日期</th>
-                  <th>買入價</th>
-                  <th>防守位</th>
+                  <th>說明</th>
                   <th>盈虧%</th>
                 </tr>
               </thead>
@@ -674,92 +729,72 @@
 
     function renderTable() {
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const onlyAboveSma20 = document.getElementById("aboveSma20Chk").checked;
       const onlyStrongAdx = document.getElementById("adxFilterChk").checked;
-      const onlyHighVol = document.getElementById("volFilterChk").checked;
-      const minScore = Number(document.getElementById("minScoreRange").value || 0);
       const tbody = document.getElementById("mainTbody");
 
-      let filtered = allStocks.filter(item => {
-        const v = getItemView(item);
-
+      let rows = allStocks.map(item => ({ item, v: computePineV3ForItem(item) })).filter(({ item, v }) => {
         let matchStatus = true;
         if (currentFilter === "RECENT_10D") {
-          matchStatus = Boolean(item.recent_10d_signals && String(item.recent_10d_signals).trim() !== "");
-        } else if (currentFilter === "HIGH_SCORE") {
-          matchStatus = v.score >= 70;
-        } else if (currentFilter === "HOLDING") {
-          matchStatus = v.status === "HOLD";
+          matchStatus = Boolean(v.signals_10d && String(v.signals_10d).trim() !== "");
         } else if (currentFilter !== "ALL") {
           matchStatus = v.status === currentFilter;
         }
 
-        const matchAdx = !onlyStrongAdx || (Number(item.adx) >= 20);
-        const matchVol = !onlyHighVol || (v.vol_ratio >= 1.2);
-        const matchScore = v.score >= minScore;
-
+        const matchSma = !onlyAboveSma20 || (v.close !== null && v.sma20 !== null && v.close >= v.sma20);
+        const matchAdx = !onlyStrongAdx || (v.adx !== null && v.adx >= 20);
         const codeMatch = String(item.code || "").toLowerCase().includes(q);
         const yfMatch = String(item.yf_code || "").toLowerCase().includes(q);
         const nameMatch = String(item.name || "").toLowerCase().includes(q);
-        return matchStatus && matchAdx && matchVol && matchScore && (!q || codeMatch || yfMatch || nameMatch);
+        return matchStatus && matchSma && matchAdx && (!q || codeMatch || yfMatch || nameMatch);
       });
 
       if (sortKey) {
-        filtered = [...filtered].sort((a, b) => {
-          const vaObj = getItemView(a);
-          const vbObj = getItemView(b);
-          const rawA = (sortKey in vaObj) ? vaObj[sortKey] : a[sortKey];
-          const rawB = (sortKey in vbObj) ? vbObj[sortKey] : b[sortKey];
-          const va = rawA === null || rawA === undefined || rawA === "" ? -Infinity : Number(rawA);
-          const vb = rawB === null || rawB === undefined || rawB === "" ? -Infinity : Number(rawB);
+        rows = [...rows].sort((a, b) => {
+          const va = a.v[sortKey] === null || a.v[sortKey] === undefined ? -Infinity : Number(a.v[sortKey]);
+          const vb = b.v[sortKey] === null || b.v[sortKey] === undefined ? -Infinity : Number(b.v[sortKey]);
           return sortAsc ? va - vb : vb - va;
         });
       }
 
-      currentFiltered = filtered;
-      const visEl = document.getElementById("visibleCount");
-      if (visEl) visEl.textContent = `顯示 ${filtered.length} 隻`;
+      currentFiltered = rows;
+      document.getElementById("visibleCount").textContent = `顯示 ${rows.length} 隻`;
 
-      if (!filtered.length) {
+      if (!rows.length) {
         tbody.innerHTML = `<tr><td colspan="16" style="text-align:center;color:var(--muted);padding:24px;">沒有符合篩選條件的股票</td></tr>`;
         return;
       }
 
       const htmlParts = [];
-      for (const item of filtered) {
-        const v = getItemView(item);
+      for (const { item, v } of rows) {
         const isOpen = expandedCodes.has(item.code);
-        const signalsText = item.recent_10d_signals && String(item.recent_10d_signals).trim() !== ""
-          ? item.recent_10d_signals
-          : "--";
+        const sigText = v.signals_10d && String(v.signals_10d).trim() !== "" ? v.signals_10d : "--";
 
         htmlParts.push(`
           <tr class="stock-row" onclick="toggleRow('${item.code}')">
             <td style="color:var(--blue);font-weight:700;">${isOpen ? "▼" : "▶"}</td>
             <td style="font-family:monospace;">${item.code}</td>
-            <td>
-              <strong>${item.name}</strong>
-              ${v.exitReason ? `<div style="font-size:11px;color:var(--muted);">${v.exitReason}</div>` : ""}
-            </td>
+            <td><strong>${item.name}</strong></td>
             <td>${statusBadge(v.status)}</td>
-            <td>${scoreBadge(v.score)}</td>
-            <td>${fmtNum(item.close, 3)}</td>
-            <td class="${colorClass(item.pct_change)}">${fmtSigned(item.pct_change, 2, "%")}</td>
-            <td>${fmtNum(v.vol_ratio, 2, "x")}</td>
-            <td class="up">${fmtNum(item.plus_di, 2)}</td>
-            <td class="down">${fmtNum(item.minus_di, 2)}</td>
-            <td style="color:var(--amber);font-weight:600;">${fmtNum(item.adx, 2)}</td>
-            <td>${v.buyDate}</td>
-            <td>${fmtNum(v.buyPrice, 3)}</td>
-            <td style="color:var(--blue);font-weight:600;">${fmtNum(v.stopLoss, 3)}</td>
-            <td class="${colorClass(v.display_pnl)}">${fmtSigned(v.display_pnl, 2, "%")}</td>
-            <td style="font-size:12px;color:var(--amber);max-width:200px;overflow:hidden;text-overflow:ellipsis;" title="${signalsText}">${signalsText}</td>
+            <td style="color:var(--muted);">${v.reason}</td>
+            <td>${fmtNum(v.close, 3)}</td>
+            <td class="${colorClass(v.pct_change)}">${fmtSigned(v.pct_change, 2, "%")}</td>
+            <td style="color:var(--blue);">${fmtNum(v.sma20, 3)}</td>
+            <td style="color:var(--amber);font-weight:600;">${fmtNum(v.sig_low, 3)}</td>
+            <td class="up">${fmtNum(v.plus_di, 2)}</td>
+            <td class="down">${fmtNum(v.minus_di, 2)}</td>
+            <td style="color:var(--amber);font-weight:600;">${fmtNum(v.adx, 2)}</td>
+            <td>${v.up_date}</td>
+            <td>${fmtNum(v.up_price, 3)}</td>
+            <td class="${colorClass(v.pnl_pct)}">${fmtSigned(v.pnl_pct, 2, "%")}</td>
+            <td style="font-size:12px;color:var(--amber);max-width:220px;overflow:hidden;text-overflow:ellipsis;" title="${sigText}">${sigText}</td>
           </tr>
         `);
 
         if (isOpen) {
           htmlParts.push(`
             <tr>
-              <td colspan="16" style="padding:0;">${renderHistorySubtable(item)}</td>
+              <td colspan="16" style="padding:0;">${renderHistorySubtable(item, v)}</td>
             </tr>
           `);
         }
@@ -778,29 +813,28 @@
 
     function exportFilteredCsv() {
       if (!currentFiltered.length) return;
-      const headers = ["code", "name", "status", "score", "close", "pct_change", "vol_ratio", "plus_di", "minus_di", "adx", "buy_date", "buy_price", "stop_loss", "pnl_pct", "recent_10d_signals"];
+      const headers = ["code", "name", "status", "reason", "close", "pct_change", "sma20", "sig_low", "plus_di", "minus_di", "adx", "up_date", "up_price", "pnl_pct", "signals_10d"];
       const lines = [headers.join(",")];
-      for (const row of currentFiltered) {
-        const v = getItemView(row);
+      for (const { item, v } of currentFiltered) {
         const flat = {
-          code: row.code,
-          name: row.name,
+          code: item.code,
+          name: item.name,
           status: v.status,
-          score: v.score,
-          close: row.close,
-          pct_change: row.pct_change,
-          vol_ratio: v.vol_ratio,
-          plus_di: row.plus_di,
-          minus_di: row.minus_di,
-          adx: row.adx,
-          buy_date: v.buyDate,
-          buy_price: v.buyPrice,
-          stop_loss: v.stopLoss,
-          pnl_pct: v.display_pnl,
-          recent_10d_signals: row.recent_10d_signals || ""
+          reason: v.reason,
+          close: v.close ?? "",
+          pct_change: v.pct_change ?? "",
+          sma20: v.sma20 ?? "",
+          sig_low: v.sig_low ?? "",
+          plus_di: v.plus_di ?? "",
+          minus_di: v.minus_di ?? "",
+          adx: v.adx ?? "",
+          up_date: v.up_date,
+          up_price: v.up_price ?? "",
+          pnl_pct: v.pnl_pct ?? "",
+          signals_10d: v.signals_10d || ""
         };
         const vals = headers.map(h => {
-          const val = flat[h] === null || flat[h] === undefined ? "" : String(flat[h]).replace(/"/g, '""');
+          const val = String(flat[h]).replace(/"/g, '""');
           return `"${val}"`;
         });
         lines.push(vals.join(","));
@@ -809,7 +843,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `dmi_strategy_${strategyMode.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `hk_dmi_v3_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     }
@@ -856,12 +890,8 @@
     });
 
     document.getElementById("searchInput").addEventListener("input", renderTable);
+    document.getElementById("aboveSma20Chk").addEventListener("change", renderTable);
     document.getElementById("adxFilterChk").addEventListener("change", renderTable);
-    document.getElementById("volFilterChk").addEventListener("change", renderTable);
-    document.getElementById("minScoreRange").addEventListener("input", (e) => {
-      document.getElementById("minScoreVal").textContent = e.target.value;
-      renderTable();
-    });
 
     async function loadData() {
       try {
