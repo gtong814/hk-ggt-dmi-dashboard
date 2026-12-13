@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通 DMI 轉升／轉跌勢 Dashboard（HK-DMI v3）</title>
+  <title>港股通 DMI 轉升／轉跌勢 Dashboard（HK-DMI v3.1）</title>
   <style>
     :root {
       --bg: #070e22;
@@ -305,11 +305,11 @@
       <div>
         <div class="title-row">
           <h2>港股通 DMI 轉升／轉跌勢 Dashboard</h2>
-          <span class="pill pill-sky">HK-DMI v3</span>
+          <span class="pill pill-sky">HK-DMI v3.1</span>
           <span id="dataSourceBadge" class="pill pill-green">線上 data.json</span>
         </div>
         <div class="sub-desc">
-          <strong>轉升勢</strong>：<span class="up">+DI 上穿 -DI 之後一日</span> 收市為陽燭（<code>close &gt; open</code>），記錄訊號燭最低價為防守參考 ｜
+          <strong>轉升勢</strong>：<span class="up">+DI 上穿 -DI 之後一日</span> 收市為陽燭（<code>close &gt; open</code>）或 <span class="up">重上 20 SMA</span> 恢復升勢 ｜
           <strong>轉跌勢</strong>：<span class="down">收市跌穿 20 SMA</span> <strong>或</strong> <span class="down">收市跌穿轉升勢訊號最低價</span>
         </div>
       </div>
@@ -347,7 +347,7 @@
       <div class="stat-card" data-filter="UP_TREND" onclick="setFilter('UP_TREND')">
         <div class="stat-label">升勢維持中</div>
         <div class="stat-val" style="color:#86efac;" id="statUpTrend">0</div>
-        <div class="stat-sub">追蹤 20 SMA / 訊號低</div>
+        <div class="stat-sub">含重上 20 SMA 恢復</div>
       </div>
       <div class="stat-card" data-filter="NEUTRAL" onclick="setFilter('NEUTRAL')">
         <div class="stat-label">中性／觀望</div>
@@ -365,7 +365,7 @@
     <div class="controls">
       <div class="controls-row">
         <div class="controls-group">
-          <input id="searchInput" type="text" placeholder="搜尋代號或名稱（如 01030、01316、新城發展）" />
+          <input id="searchInput" type="text" placeholder="搜尋代號或名稱（如 06693、01030、赤峰黃金）" />
           <button class="filter-btn active" data-filter="ALL" onclick="setFilter('ALL')">全部</button>
           <button class="filter-btn" data-filter="UP_TODAY" onclick="setFilter('UP_TODAY')">今日轉升勢</button>
           <button class="filter-btn" data-filter="DOWN_TODAY" onclick="setFilter('DOWN_TODAY')">今日轉跌勢</button>
@@ -389,7 +389,7 @@
       <div class="banner-bar">
         <div>
           <strong style="color:var(--blue);">同步規則說明：</strong>
-          +DI 上穿 -DI 後下一日收市陽燭 → <strong>轉升勢</strong>；收市 &lt; 20 SMA 或收市 &lt; 轉升勢訊號最低價 → <strong>轉跌勢</strong>。點擊股票列可展開逐日記錄。
+          +DI 上穿 -DI 後下一日收市陽燭 → <strong>轉升勢</strong>；收市 &lt; 20 SMA 或收市 &lt; 訊號最低價 → <strong>轉跌勢</strong>；其後收市重上 20 SMA → <strong>恢復升勢</strong>。
         </div>
         <div id="visibleCount" style="font-weight:600;color:var(--text);">顯示 0 隻</div>
       </div>
@@ -413,6 +413,7 @@
             <th class="sortable" onclick="toggleSort('minus_di')">-DI <span id="sort_minus_di"></span></th>
             <th class="sortable" onclick="toggleSort('adx')">ADX <span id="sort_adx"></span></th>
             <th>轉升日期</th>
+            <th>最近轉跌日期</th>
             <th>轉升收市價</th>
             <th class="sortable" onclick="toggleSort('pnl_pct')">盈虧% <span id="sort_pnl_pct"></span></th>
             <th>近10日訊號</th>
@@ -498,13 +499,10 @@
         else if (rawSt === "SELL_TODAY" || rawSt === "DOWN_TODAY") st = "DOWN_TODAY";
         else if (rawSt === "HOLD" || rawSt === "HOLDING" || rawSt === "UP_TREND") st = "UP_TREND";
 
-        const hasRef = st === "UP_TODAY" || st === "UP_TREND" || st === "DOWN_TODAY";
-        const upDate = hasRef ? (item.up_date || item.buy_date || "--") : "--";
-        const upPrice = hasRef ? toNum(item.up_price ?? item.buy_price) : null;
+        const upDate = item.up_date || item.buy_date || "--";
+        const upPrice = toNum(item.up_price ?? item.buy_price);
         const closeVal = toNum(item.close);
-        const pnlVal = hasRef
-          ? (toNum(item.pnl_pct) ?? ((closeVal !== null && upPrice && upPrice !== 0) ? ((closeVal - upPrice) / upPrice) * 100 : null))
-          : null;
+        const pnlVal = toNum(item.pnl_pct) ?? ((closeVal !== null && upPrice && upPrice !== 0 && upDate !== "--") ? ((closeVal - upPrice) / upPrice) * 100 : null);
 
         return {
           status: st,
@@ -517,6 +515,7 @@
           minus_di: toNum(item.minus_di),
           adx: toNum(item.adx),
           up_date: upDate,
+          last_down_date: item.last_down_date || "--",
           up_price: upPrice,
           pnl_pct: pnlVal,
           signals_10d: item.recent_10d_signals || "",
@@ -531,6 +530,7 @@
       let refDate = "--";
       let refPrice = null;
       let sigLowRef = null;
+      let lastDownDate = "--";
       let lastStatus = "NEUTRAL";
       let lastReason = "--";
       const computedHistory = [];
@@ -570,6 +570,7 @@
         const isBullBar = c !== null && o !== null && c > o;
         const breakSma20 = c !== null && sma20Val !== null && c < sma20Val;
         const breakSigLow = c !== null && sigLowRef !== null && c < sigLowRef;
+        const reclaimSma20 = c !== null && sma20Val !== null && c >= sma20Val && (sigLowRef === null || c >= sigLowRef);
 
         let barStatus = inUpTrend ? "UP_TREND" : "NEUTRAL";
         let barReason = inUpTrend ? "升勢中" : "--";
@@ -579,6 +580,7 @@
           if (breakSma20 || breakSigLow) {
             barStatus = "DOWN_TODAY";
             inUpTrend = false;
+            lastDownDate = b.date || "--";
             if (breakSma20 && breakSigLow) barReason = "跌穿20SMA+訊號低";
             else if (breakSma20) barReason = "跌穿20SMA";
             else barReason = "跌穿訊號燭低";
@@ -593,11 +595,14 @@
             sigLowRef = l;
             barReason = "交叉翌日陽燭";
             daySignal = `${b.date || "--"}:UP`;
+          } else if (reclaimSma20 && refDate !== "--") {
+            barStatus = "UP_TREND";
+            inUpTrend = true;
+            barReason = "重上20SMA恢復升勢";
           }
         }
 
-        const hasRef = inUpTrend || barStatus === "DOWN_TODAY";
-        const pnlPct = (hasRef && refPrice && refPrice !== 0 && c !== null)
+        const pnlPct = (refPrice && refPrice !== 0 && c !== null && refDate !== "--")
           ? ((c - refPrice) / refPrice) * 100
           : null;
 
@@ -625,7 +630,6 @@
       const last10 = computedHistory.slice(-10);
       const recent10Signals = last10.map(x => x._signal).filter(Boolean).join("; ");
       const latest = computedHistory[computedHistory.length - 1] || {};
-      const hasRefFinal = inUpTrend || lastStatus === "DOWN_TODAY";
 
       return {
         status: lastStatus,
@@ -637,9 +641,10 @@
         plus_di: latest.plus_di ?? toNum(item.plus_di),
         minus_di: latest.minus_di ?? toNum(item.minus_di),
         adx: latest.adx ?? toNum(item.adx),
-        up_date: hasRefFinal ? refDate : "--",
-        up_price: hasRefFinal ? refPrice : null,
-        pnl_pct: hasRefFinal ? (latest.pnl_pct ?? null) : null,
+        up_date: refDate,
+        last_down_date: lastDownDate,
+        up_price: refPrice,
+        pnl_pct: latest.pnl_pct ?? null,
         signals_10d: recent10Signals,
         computedHistory
       };
@@ -769,7 +774,7 @@
       document.getElementById("visibleCount").textContent = `顯示 ${rows.length} 隻`;
 
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="16" style="text-align:center;color:var(--muted);padding:24px;">沒有符合篩選條件的股票</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="17" style="text-align:center;color:var(--muted);padding:24px;">沒有符合篩選條件的股票</td></tr>`;
         return;
       }
 
@@ -793,6 +798,7 @@
             <td class="down">${fmtNum(v.minus_di, 2)}</td>
             <td style="color:var(--amber);font-weight:600;">${fmtNum(v.adx, 2)}</td>
             <td>${v.up_date}</td>
+            <td class="down">${v.last_down_date || "--"}</td>
             <td>${fmtNum(v.up_price, 3)}</td>
             <td class="${colorClass(v.pnl_pct)}">${fmtSigned(v.pnl_pct, 2, "%")}</td>
             <td style="font-size:12px;color:var(--amber);max-width:220px;overflow:hidden;text-overflow:ellipsis;" title="${sigText}">${sigText}</td>
@@ -802,7 +808,7 @@
         if (isOpen) {
           htmlParts.push(`
             <tr>
-              <td colspan="16" style="padding:0;">${renderHistorySubtable(item, v)}</td>
+              <td colspan="17" style="padding:0;">${renderHistorySubtable(item, v)}</td>
             </tr>
           `);
         }
@@ -821,7 +827,7 @@
 
     function exportFilteredCsv() {
       if (!currentFiltered.length) return;
-      const headers = ["code", "name", "status", "reason", "close", "pct_change", "sma20", "sig_low", "plus_di", "minus_di", "adx", "up_date", "up_price", "pnl_pct", "signals_10d"];
+      const headers = ["code", "name", "status", "reason", "close", "pct_change", "sma20", "sig_low", "plus_di", "minus_di", "adx", "up_date", "last_down_date", "up_price", "pnl_pct", "signals_10d"];
       const lines = [headers.join(",")];
       for (const { item, v } of currentFiltered) {
         const flat = {
@@ -837,6 +843,7 @@
           minus_di: v.minus_di ?? "",
           adx: v.adx ?? "",
           up_date: v.up_date,
+          last_down_date: v.last_down_date || "--",
           up_price: v.up_price ?? "",
           pnl_pct: v.pnl_pct ?? "",
           signals_10d: v.signals_10d || ""
@@ -851,7 +858,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `hk_dmi_v3_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `hk_dmi_v3_1_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     }
@@ -908,7 +915,7 @@
         applyJsonPayload(json, "線上 data.json");
       } catch (err) {
         document.getElementById("mainTbody").innerHTML =
-          `<tr><td colspan="16" style="text-align:center;color:var(--red);padding:24px;">讀取 data.json 失敗：${err.message}（可點擊右上角「載入 data.json」手動匯入）</td></tr>`;
+          `<tr><td colspan="17" style="text-align:center;color:var(--red);padding:24px;">讀取 data.json 失敗：${err.message}（可點擊右上角「載入 data.json」手動匯入）</td></tr>`;
       }
     }
 
