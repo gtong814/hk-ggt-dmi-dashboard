@@ -55,15 +55,31 @@ def load_stock_list() -> List[Dict[str, str]]:
             if stocks:
                 return stocks
 
-    # 預設備援名單
     fallback = [
         ("01316", "耐世特"),
+        ("01030", "新城發展"),
         ("02272", "科拓股份"),
         ("06693", "赤峰黃金"),
         ("01177", "中國生物製藥"),
         ("02800", "盈富基金"),
     ]
     return [{"code": c, "name": n, "yf_code": f"{int(c):04d}.HK"} for c, n in fallback]
+
+
+def clean_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
+    """清理日線欄位、排序及去除重複日期"""
+    if df is None or df.empty:
+        return pd.DataFrame()
+    sub = df.copy()
+    sub = sub[~sub.index.duplicated(keep="last")].sort_index()
+    required = ["Open", "High", "Low", "Close"]
+    if not all(col in sub.columns for col in required):
+        return pd.DataFrame()
+    sub = sub.dropna(subset=["Close"])
+    sub["Open"] = sub["Open"].fillna(sub["Close"])
+    sub["High"] = sub["High"].fillna(sub[["Open", "Close"]].max(axis=1))
+    sub["Low"] = sub["Low"].fillna(sub[["Open", "Close"]].min(axis=1))
+    return sub
 
 
 def compute_dmi_adx(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
@@ -119,7 +135,6 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
     sig_low_ref: Optional[float] = None
     last_status = "NEUTRAL"
     last_reason = "--"
-    signal_log: List[str] = []
     bars_payload: List[Dict[str, Any]] = []
 
     pdi_arr = df["plus_di"].to_numpy(dtype=float)
@@ -157,6 +172,7 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
 
         bar_status = "UP_TREND" if in_up_trend else "NEUTRAL"
         bar_reason = "升勢中" if in_up_trend else "--"
+        day_signal: Optional[str] = None
 
         if in_up_trend:
             if break_sma20 or break_sig_low:
@@ -168,7 +184,7 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
                     bar_reason = "跌穿20SMA"
                 else:
                     bar_reason = "跌穿訊號燭低"
-                signal_log.append(f"{date_str}:DOWN({bar_reason})")
+                day_signal = f"{date_str}:DOWN({bar_reason})"
         else:
             if prev_cross_up and is_bull_bar and c_val is not None and l_val is not None:
                 bar_status = "UP_TODAY"
@@ -177,7 +193,7 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
                 entry_date = date_str
                 sig_low_ref = l_val
                 bar_reason = "交叉翌日陽燭"
-                signal_log.append(f"{date_str}:UP")
+                day_signal = f"{date_str}:UP"
 
         pnl_pct: Optional[float] = None
         if (in_up_trend or bar_status == "DOWN_TODAY") and entry_price and entry_price != 0 and c_val is not None:
@@ -198,6 +214,7 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
             "status": bar_status,
             "reason": bar_reason,
             "pnl_pct": pnl_pct,
+            "_signal": day_signal,
         })
 
         if i == n - 1:
@@ -205,9 +222,12 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
             last_reason = bar_reason
 
     latest = bars_payload[-1] if bars_payload else {}
-    # 保留最近約 10 個交易日逐日序列供 Dashboard 展開查閱
     recent_bars = bars_payload[-10:] if len(bars_payload) > 10 else bars_payload
-    recent_signals = "; ".join(signal_log[-6:])
+    # 只擷取最近 10 個交易日內出現的訊號
+    recent_signals = "; ".join([b["_signal"] for b in recent_bars if b.get("_signal")])
+
+    clean_recent = [{k: v for k, v in b.items() if k != "_signal"} for b in recent_bars]
+    clean_candles = [{k: v for k, v in b.items() if k != "_signal"} for b in bars_payload[-90:]]
 
     return {
         "status": last_status,
@@ -224,8 +244,8 @@ def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
         "buy_price": round(entry_price, 3) if (entry_price is not None and (in_up_trend or last_status == "DOWN_TODAY")) else None,
         "pnl_pct": latest.get("pnl_pct"),
         "recent_10d_signals": recent_signals,
-        "history_10d": recent_bars,
-        "candles": bars_payload[-90:] if len(bars_payload) > 90 else bars_payload,
+        "history_10d": clean_recent,
+        "candles": clean_candles,
     }
 
 
@@ -247,17 +267,21 @@ def download_batch(yf_codes: List[str]) -> Dict[str, pd.DataFrame]:
         return result
 
     if isinstance(raw.columns, pd.MultiIndex):
-        top_levels = set(raw.columns.get_level_values(0))
+        lvl0 = set(raw.columns.get_level_values(0))
+        lvl1 = set(raw.columns.get_level_values(1))
         for sym in yf_codes:
-            if sym in top_levels:
-                sub = raw[sym].dropna(subset=["Close"])
-                if not sub.empty:
-                    result[sym] = sub
+            if sym in lvl0:
+                sub = clean_ohlcv(raw[sym])
+            elif sym in lvl1:
+                sub = clean_ohlcv(raw.xs(sym, axis=1, level=1))
+            else:
+                sub = pd.DataFrame()
+            if not sub.empty:
+                result[sym] = sub
     else:
-        sym = yf_codes[0]
-        sub = raw.dropna(subset=["Close"])
+        sub = clean_ohlcv(raw)
         if not sub.empty:
-            result[sym] = sub
+            result[yf_codes[0]] = sub
     return result
 
 
@@ -265,7 +289,6 @@ def main() -> None:
     stocks = load_stock_list()
     yf_codes = [s["yf_code"] for s in stocks]
 
-    # 分批下載避免單次請求過大
     price_map: Dict[str, pd.DataFrame] = {}
     chunk_size = 80
     for idx in range(0, len(yf_codes), chunk_size):
