@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通 DMI 轉升／轉跌勢 Dashboard（HK-DMI v3.1）</title>
+  <title>港股通 DMI 轉升／轉跌勢 Dashboard（HK-DMI v3.2）</title>
   <style>
     :root {
       --bg: #070e22;
@@ -305,11 +305,11 @@
       <div>
         <div class="title-row">
           <h2>港股通 DMI 轉升／轉跌勢 Dashboard</h2>
-          <span class="pill pill-sky">HK-DMI v3.1</span>
+          <span class="pill pill-sky">HK-DMI v3.2</span>
           <span id="dataSourceBadge" class="pill pill-green">線上 data.json</span>
         </div>
         <div class="sub-desc">
-          <strong>轉升勢</strong>：<span class="up">+DI 上穿 -DI 之後一日</span> 收市為陽燭（<code>close &gt; open</code>）或 <span class="up">重上 20 SMA</span> 恢復升勢 ｜
+          <strong>轉升／再轉升</strong>：<span class="up">+DI 上穿 -DI 之後一日</span> 收市陽燭（升勢中亦會重觸發更新基準）或 <span class="up">重上 20 SMA</span> 恢復升勢 ｜
           <strong>轉跌勢</strong>：<span class="down">收市跌穿 20 SMA</span> <strong>或</strong> <span class="down">收市跌穿轉升勢訊號最低價</span>
         </div>
       </div>
@@ -337,7 +337,7 @@
       <div class="stat-card" data-filter="UP_TODAY" onclick="setFilter('UP_TODAY')">
         <div class="stat-label">今日轉升勢</div>
         <div class="stat-val up" id="statUpToday">0</div>
-        <div class="stat-sub">+DI 交叉翌日陽燭</div>
+        <div class="stat-sub">含升勢中再交叉陽燭</div>
       </div>
       <div class="stat-card" data-filter="DOWN_TODAY" onclick="setFilter('DOWN_TODAY')">
         <div class="stat-label">今日轉跌勢</div>
@@ -389,7 +389,7 @@
       <div class="banner-bar">
         <div>
           <strong style="color:var(--blue);">同步規則說明：</strong>
-          +DI 上穿 -DI 後下一日收市陽燭 → <strong>轉升勢</strong>；收市 &lt; 20 SMA 或收市 &lt; 訊號最低價 → <strong>轉跌勢</strong>；其後收市重上 20 SMA → <strong>恢復升勢</strong>。
+          +DI 上穿 -DI 後下一日收市陽燭 → <strong>轉升勢（升勢中亦會重觸發更新）</strong>；收市 &lt; 20 SMA 或收市 &lt; 訊號最低價 → <strong>轉跌勢</strong>；其後重上 20 SMA → <strong>恢復升勢</strong>。
         </div>
         <div id="visibleCount" style="font-weight:600;color:var(--text);">顯示 0 隻</div>
       </div>
@@ -568,6 +568,7 @@
         }
 
         const isBullBar = c !== null && o !== null && c > o;
+        const newUpTrigger = prevCrossUp && isBullBar && c !== null && l !== null;
         const breakSma20 = c !== null && sma20Val !== null && c < sma20Val;
         const breakSigLow = c !== null && sigLowRef !== null && c < sigLowRef;
         const reclaimSma20 = c !== null && sma20Val !== null && c >= sma20Val && (sigLowRef === null || c >= sigLowRef);
@@ -576,7 +577,16 @@
         let barReason = inUpTrend ? "升勢中" : "--";
         let daySignal = null;
 
-        if (inUpTrend) {
+        if (newUpTrigger) {
+          const wasUp = inUpTrend;
+          barStatus = "UP_TODAY";
+          inUpTrend = true;
+          refDate = b.date || "--";
+          refPrice = c;
+          sigLowRef = l;
+          barReason = wasUp ? "升勢中再交叉陽燭" : "交叉翌日陽燭";
+          daySignal = `${b.date || "--"}:UP(${wasUp ? "再轉升" : "轉升"})`;
+        } else if (inUpTrend) {
           if (breakSma20 || breakSigLow) {
             barStatus = "DOWN_TODAY";
             inUpTrend = false;
@@ -587,15 +597,7 @@
             daySignal = `${b.date || "--"}:DOWN(${barReason})`;
           }
         } else {
-          if (prevCrossUp && isBullBar && c !== null && l !== null) {
-            barStatus = "UP_TODAY";
-            inUpTrend = true;
-            refDate = b.date || "--";
-            refPrice = c;
-            sigLowRef = l;
-            barReason = "交叉翌日陽燭";
-            daySignal = `${b.date || "--"}:UP`;
-          } else if (reclaimSma20 && refDate !== "--") {
+          if (reclaimSma20 && refDate !== "--") {
             barStatus = "UP_TREND";
             inUpTrend = true;
             barReason = "重上20SMA恢復升勢";
@@ -858,7 +860,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `hk_dmi_v3_1_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `hk_dmi_v3_2_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     }
