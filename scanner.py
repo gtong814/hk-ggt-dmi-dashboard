@@ -1,323 +1,325 @@
-from datetime import datetime, timedelta, timezone
 import json
-from pathlib import Path
+import os
+from datetime import datetime, timezone, timedelta
+from typing import Any, Dict, List, Optional
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
 HKT = timezone(timedelta(hours=8))
+EXCEL_CANDIDATES = ["ggt_list.xlsx", "hk_ggt_list.xlsx", "stock_list.xlsx"]
+OUTPUT_JSON = "data.json"
 
 
-def compute_adx_di_signals(
-    df: pd.DataFrame,
-    len_period: int = 14,
-    sma_len: int = 20,
-    use_adx_filter: bool = False,
-    adx_min: float = 20.0,
-) -> pd.DataFrame:
-    """
-    對應 TradingView Pine Script v6 邏輯：
-    - 買入：+DI 上穿 -DI 後首支陽燭 (close > open)
-    - 賣出：收市跌穿買入燭低位 OR 收市跌穿向下運行的 20 SMA
-    """
+def normalize_hk_code(raw_code: Any) -> Optional[str]:
+    """將代號標準化為 5 位港股代號，例如 '1316' -> '01316'"""
+    if raw_code is None or (isinstance(raw_code, float) and np.isnan(raw_code)):
+        return None
+    s = str(raw_code).strip().upper().replace(".HK", "")
+    digits = "".join(ch for ch in s if ch.isdigit())
+    if not digits:
+        return None
+    return digits.zfill(5)
+
+
+def load_stock_list() -> List[Dict[str, str]]:
+    """優先由本地 Excel 讀取港股通名單；若找不到則使用少量預設測試標的"""
+    for path in EXCEL_CANDIDATES:
+        if os.path.exists(path):
+            df = pd.read_excel(path)
+            cols = {str(c).strip().lower(): c for c in df.columns}
+            code_col = (
+                cols.get("code")
+                or cols.get("symbol")
+                or cols.get("代號")
+                or cols.get("股票代號")
+                or df.columns[0]
+            )
+            name_col = (
+                cols.get("name")
+                or cols.get("名稱")
+                or cols.get("股票名稱")
+                or (df.columns[1] if len(df.columns) > 1 else None)
+            )
+            stocks: List[Dict[str, str]] = []
+            seen = set()
+            for _, row in df.iterrows():
+                code5 = normalize_hk_code(row[code_col])
+                if not code5 or code5 in seen:
+                    continue
+                seen.add(code5)
+                name = str(row[name_col]).strip() if name_col and pd.notna(row[name_col]) else code5
+                yf_code = f"{int(code5):04d}.HK"
+                stocks.append({"code": code5, "name": name, "yf_code": yf_code})
+            if stocks:
+                return stocks
+
+    # 預設備援名單
+    fallback = [
+        ("01316", "耐世特"),
+        ("02272", "科拓股份"),
+        ("06693", "赤峰黃金"),
+        ("01177", "中國生物製藥"),
+        ("02800", "盈富基金"),
+    ]
+    return [{"code": c, "name": n, "yf_code": f"{int(c):04d}.HK"} for c, n in fallback]
+
+
+def compute_dmi_adx(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
+    """使用 Wilder 平滑（RMA / EWM alpha=1/period）計算 +DI、-DI、ADX"""
+    high = df["High"].astype(float)
+    low = df["Low"].astype(float)
+    close = df["Close"].astype(float)
+
+    prev_high = high.shift(1)
+    prev_low = low.shift(1)
+    prev_close = close.shift(1)
+
+    up_move = high - prev_high
+    down_move = prev_low - low
+
+    plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
+    minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
+
+    tr1 = high - low
+    tr2 = (high - prev_close).abs()
+    tr3 = (low - prev_close).abs()
+    tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+
+    alpha = 1.0 / period
+    atr = tr.ewm(alpha=alpha, adjust=False).mean()
+    plus_di = 100.0 * pd.Series(plus_dm, index=df.index).ewm(alpha=alpha, adjust=False).mean() / atr.replace(0, np.nan)
+    minus_di = 100.0 * pd.Series(minus_dm, index=df.index).ewm(alpha=alpha, adjust=False).mean() / atr.replace(0, np.nan)
+
+    di_sum = (plus_di + minus_di).replace(0, np.nan)
+    dx = 100.0 * (plus_di - minus_di).abs() / di_sum
+    adx = dx.ewm(alpha=alpha, adjust=False).mean()
+
     out = df.copy()
-    out.columns = [str(c).lower() for c in out.columns]
-
-    o = out["open"].astype(float)
-    h = out["high"].astype(float)
-    l = out["low"].astype(float)
-    c = out["close"].astype(float)
-
-    prev_h = h.shift(1)
-    prev_l = l.shift(1)
-    prev_c = c.shift(1)
-
-    tr = pd.concat(
-        [
-            h - l,
-            (h - prev_c).abs(),
-            (l - prev_c).abs(),
-        ],
-        axis=1,
-    ).max(axis=1)
-
-    dm_plus_raw = h - prev_h
-    dm_minus_raw = prev_l - l
-
-    dm_plus = np.where((dm_plus_raw > dm_minus_raw) & (dm_plus_raw > 0), dm_plus_raw, 0.0)
-    dm_minus = np.where((dm_minus_raw > dm_plus_raw) & (dm_minus_raw > 0), dm_minus_raw, 0.0)
-
-    n = len(out)
-    sm_tr = np.zeros(n, dtype=float)
-    sm_dmp = np.zeros(n, dtype=float)
-    sm_dmm = np.zeros(n, dtype=float)
-
-    tr_arr = tr.fillna(0.0).to_numpy()
-    for i in range(n):
-        if i == 0:
-            sm_tr[i] = tr_arr[i]
-            sm_dmp[i] = dm_plus[i]
-            sm_dmm[i] = dm_minus[i]
-        else:
-            sm_tr[i] = sm_tr[i - 1] - (sm_tr[i - 1] / len_period) + tr_arr[i]
-            sm_dmp[i] = sm_dmp[i - 1] - (sm_dmp[i - 1] / len_period) + dm_plus[i]
-            sm_dmm[i] = sm_dmm[i - 1] - (sm_dmm[i - 1] / len_period) + dm_minus[i]
-
-    di_plus = np.where(sm_tr == 0, 0.0, (sm_dmp / np.where(sm_tr == 0, 1.0, sm_tr)) * 100.0)
-    di_minus = np.where(sm_tr == 0, 0.0, (sm_dmm / np.where(sm_tr == 0, 1.0, sm_tr)) * 100.0)
-
-    di_sum = di_plus + di_minus
-    dx = np.where(di_sum == 0, 0.0, (np.abs(di_plus - di_minus) / np.where(di_sum == 0, 1.0, di_sum)) * 100.0)
-
-    adx = (
-        pd.Series(dx, index=out.index)
-        .rolling(window=len_period, min_periods=len_period)
-        .mean()
-        .to_numpy()
-    )
-
-    sma20 = c.rolling(window=sma_len, min_periods=sma_len).mean()
-    sma20_falling = (sma20 < sma20.shift(1)).fillna(False).to_numpy()
-    cross_under_sma = ((c < sma20) & (prev_c >= sma20.shift(1))).fillna(False).to_numpy()
-
-    di_p_s = pd.Series(di_plus, index=out.index)
-    di_m_s = pd.Series(di_minus, index=out.index)
-    di_cross_up = ((di_p_s > di_m_s) & (di_p_s.shift(1) <= di_m_s.shift(1))).fillna(False).to_numpy()
-    di_cross_down = ((di_p_s < di_m_s) & (di_p_s.shift(1) >= di_m_s.shift(1))).fillna(False).to_numpy()
-
-    is_bullish = (c > o).to_numpy()
-    adx_pass = np.ones(n, dtype=bool) if not use_adx_filter else (adx >= adx_min)
-
-    wait_for_bullish = False
-    watch_sell = False
-    buy_candle_low = np.nan
-
-    buy_signal = np.zeros(n, dtype=bool)
-    sell_signal = np.zeros(n, dtype=bool)
-    sell_reason = [""] * n
-    active_stop_low = np.full(n, np.nan, dtype=float)
-    in_position = np.zeros(n, dtype=bool)
-
-    c_arr = c.to_numpy()
-    l_arr = l.to_numpy()
-    sma20_arr = sma20.to_numpy()
-
-    for i in range(n):
-        if di_cross_up[i]:
-            wait_for_bullish = True
-        elif di_cross_down[i]:
-            wait_for_bullish = False
-
-        b_sig = bool(
-            wait_for_bullish
-            and is_bullish[i]
-            and (di_plus[i] > di_minus[i])
-            and adx_pass[i]
-        )
-        if b_sig:
-            wait_for_bullish = False
-
-        s_sig = False
-        reason = ""
-        if watch_sell and not b_sig:
-            break_buy_low = bool(np.isfinite(buy_candle_low) and (c_arr[i] < buy_candle_low))
-            break_sma20 = bool(cross_under_sma[i] and sma20_falling[i])
-            if break_buy_low or break_sma20:
-                s_sig = True
-                watch_sell = False
-                if break_buy_low and break_sma20:
-                    reason = "跌穿買入低+跌穿下彎20SMA"
-                elif break_buy_low:
-                    reason = "跌穿買入燭低位"
-                else:
-                    reason = "跌穿下彎20SMA"
-
-        if b_sig:
-            buy_candle_low = float(l_arr[i])
-            watch_sell = True
-
-        buy_signal[i] = b_sig
-        sell_signal[i] = s_sig
-        sell_reason[i] = reason
-        active_stop_low[i] = buy_candle_low if watch_sell else np.nan
-        in_position[i] = watch_sell
-
-    out["di_plus"] = di_plus
-    out["di_minus"] = di_minus
+    out["plus_di"] = plus_di
+    out["minus_di"] = minus_di
     out["adx"] = adx
-    out["sma20"] = sma20_arr
-    out["sma20_falling"] = sma20_falling
-    out["buy_signal"] = buy_signal
-    out["sell_signal"] = sell_signal
-    out["sell_reason"] = sell_reason
-    out["stop_low"] = active_stop_low
-    out["in_position"] = in_position
+    out["sma20"] = close.rolling(20).mean()
+    out["pct_change"] = close.pct_change() * 100.0
     return out
 
 
-def load_ggt_list(xlsx_path: str = "ggt_list.xlsx") -> list[dict]:
-    df = pd.read_excel(xlsx_path)
-    cols = {str(c).strip().lower(): c for c in df.columns}
-    code_col = cols.get("code") or cols.get("股票代號") or df.columns[0]
-    name_col = cols.get("name") or cols.get("股票名稱") or (df.columns[1] if len(df.columns) > 1 else code_col)
-    yf_col = cols.get("yf_code") or cols.get("yahoo")
+def evaluate_trend_strategy(df: pd.DataFrame) -> Dict[str, Any]:
+    """
+    規則：
+    1. +DI 上穿 -DI 之後一日，如果收市是陽燭 (close > open) -> 轉升勢訊號 (UP_TODAY -> UP_TREND)，
+       記錄該轉升勢訊號燭最低價 (low) 為防守參考。
+    2. 升勢期間，股價收市跌穿 20 SMA (close < sma20) 或收市跌穿轉升勢訊號最低價 (close < sig_low)
+       -> 轉跌勢訊號 (DOWN_TODAY)。
+    """
+    in_up_trend = False
+    entry_price: Optional[float] = None
+    entry_date: str = "--"
+    sig_low_ref: Optional[float] = None
+    last_status = "NEUTRAL"
+    last_reason = "--"
+    signal_log: List[str] = []
+    bars_payload: List[Dict[str, Any]] = []
 
-    items = []
-    for _, r in df.iterrows():
-        raw_code = str(r[code_col]).strip().replace(".HK", "").zfill(5)
-        if not raw_code.isdigit():
-            continue
-        yf_code = str(r[yf_col]).strip() if yf_col and pd.notna(r[yf_col]) else f"{int(raw_code)}.HK"
-        items.append(
-            {
-                "code": raw_code,
-                "yf_code": yf_code,
-                "name": str(r[name_col]).strip() if pd.notna(r[name_col]) else raw_code,
-            }
-        )
-    return items
+    pdi_arr = df["plus_di"].to_numpy(dtype=float)
+    mdi_arr = df["minus_di"].to_numpy(dtype=float)
+    adx_arr = df["adx"].to_numpy(dtype=float)
+    sma20_arr = df["sma20"].to_numpy(dtype=float)
+    pct_arr = df["pct_change"].to_numpy(dtype=float)
+    open_arr = df["Open"].to_numpy(dtype=float)
+    high_arr = df["High"].to_numpy(dtype=float)
+    low_arr = df["Low"].to_numpy(dtype=float)
+    close_arr = df["Close"].to_numpy(dtype=float)
+    idx_list = df.index.tolist()
 
+    n = len(df)
+    for i in range(n):
+        date_str = idx_list[i].strftime("%Y-%m-%d") if hasattr(idx_list[i], "strftime") else str(idx_list[i])[:10]
+        o_val = float(open_arr[i]) if not np.isnan(open_arr[i]) else None
+        h_val = float(high_arr[i]) if not np.isnan(high_arr[i]) else None
+        l_val = float(low_arr[i]) if not np.isnan(low_arr[i]) else None
+        c_val = float(close_arr[i]) if not np.isnan(close_arr[i]) else None
+        pdi_val = float(pdi_arr[i]) if not np.isnan(pdi_arr[i]) else None
+        mdi_val = float(mdi_arr[i]) if not np.isnan(mdi_arr[i]) else None
+        adx_val = float(adx_arr[i]) if not np.isnan(adx_arr[i]) else None
+        sma20_val = float(sma20_arr[i]) if not np.isnan(sma20_arr[i]) else None
+        pct_val = float(pct_arr[i]) if not np.isnan(pct_arr[i]) else None
 
-def fetch_stock_df(yf_code: str, period: str = "1y") -> pd.DataFrame:
-    df = yf.download(yf_code, period=period, interval="1d", auto_adjust=False, progress=False)
-    if df is None or df.empty:
-        return pd.DataFrame()
-    if isinstance(df.columns, pd.MultiIndex):
-        df.columns = df.columns.get_level_values(0)
-    df.columns = [str(c).lower() for c in df.columns]
-    df = df.dropna(subset=["open", "high", "low", "close"])
-    return df
+        # 前一日是否發生 +DI 上穿 -DI
+        prev_cross_up = False
+        if i >= 2 and not any(np.isnan(x) for x in [pdi_arr[i - 2], mdi_arr[i - 2], pdi_arr[i - 1], mdi_arr[i - 1]]):
+            prev_cross_up = (pdi_arr[i - 2] <= mdi_arr[i - 2]) and (pdi_arr[i - 1] > mdi_arr[i - 1])
 
+        is_bull_bar = (c_val is not None and o_val is not None and c_val > o_val)
+        break_sma20 = (c_val is not None and sma20_val is not None and c_val < sma20_val)
+        break_sig_low = (c_val is not None and sig_low_ref is not None and c_val < sig_low_ref)
 
-def main(out_file: str = "data.json", history_days: int = 10) -> None:
-    stock_list = load_ggt_list("ggt_list.xlsx")
-    rows = []
-    buy_today = 0
-    sell_today = 0
-    holding = 0
+        bar_status = "UP_TREND" if in_up_trend else "NEUTRAL"
+        bar_reason = "升勢中" if in_up_trend else "--"
 
-    for item in stock_list:
-        df = fetch_stock_df(item["yf_code"])
-        if df.empty or len(df) < 25:
-            continue
-
-        sig_df = compute_adx_di_signals(df)
-        hist_records = []
-        last_buy_date = ""
-        last_buy_price = None
-        last_sell_date = ""
-        last_stop_loss = None
-
-        for i in range(len(sig_df)):
-            r = sig_df.iloc[i]
-            dt_str = str(sig_df.index[i])[:10]
-            close_val = float(r["close"])
-            prev_close = float(sig_df["close"].iloc[i - 1]) if i > 0 else close_val
-            pct_chg = round(((close_val - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
-
-            b_sig = bool(r["buy_signal"])
-            s_sig = bool(r["sell_signal"])
-            in_pos = bool(r["in_position"])
-
-            if b_sig:
-                last_buy_date = dt_str
-                last_buy_price = round(close_val, 3)
-                if pd.notna(r["stop_low"]):
-                    last_stop_loss = round(float(r["stop_low"]), 3)
-            if s_sig:
-                last_sell_date = dt_str
-                last_stop_loss = None
-
-            if b_sig:
-                day_status = "BUY"
-            elif s_sig:
-                day_status = "SELL"
-            elif in_pos:
-                day_status = "HOLD"
-            else:
-                day_status = "WAIT"
-
-            pnl_pct = None
-            if (in_pos or s_sig) and last_buy_price not in (None, 0.0):
-                pnl_pct = round(((close_val - float(last_buy_price)) / float(last_buy_price)) * 100.0, 2)
-
-            stop_loss_val = last_stop_loss if (in_pos or b_sig or s_sig) else None
-
-            hist_records.append(
-                {
-                    "date": dt_str,
-                    "close": round(close_val, 3),
-                    "pct_change": pct_chg,
-                    "plus_di": round(float(r["di_plus"]), 2),
-                    "minus_di": round(float(r["di_minus"]), 2),
-                    "adx": round(float(r["adx"]), 2) if pd.notna(r["adx"]) else None,
-                    "sma20": round(float(r["sma20"]), 3) if pd.notna(r["sma20"]) else None,
-                    "sma20_falling": bool(r["sma20_falling"]),
-                    "sell_reason": str(r["sell_reason"] or ""),
-                    "status": day_status,
-                    "buy_date": last_buy_date,
-                    "buy_price": last_buy_price,
-                    "stop_loss": stop_loss_val,
-                    "pnl_pct": pnl_pct,
-                }
-            )
-
-        last_r = hist_records[-1]
-        if sig_df["buy_signal"].iloc[-1]:
-            top_status = "BUY_TODAY"
-            buy_today += 1
-        elif sig_df["sell_signal"].iloc[-1]:
-            top_status = "SELL_TODAY"
-            sell_today += 1
-        elif sig_df["in_position"].iloc[-1]:
-            top_status = "HOLD"
-            holding += 1
+        if in_up_trend:
+            if break_sma20 or break_sig_low:
+                bar_status = "DOWN_TODAY"
+                in_up_trend = False
+                if break_sma20 and break_sig_low:
+                    bar_reason = "跌穿20SMA+訊號低"
+                elif break_sma20:
+                    bar_reason = "跌穿20SMA"
+                else:
+                    bar_reason = "跌穿訊號燭低"
+                signal_log.append(f"{date_str}:DOWN({bar_reason})")
         else:
-            top_status = "WAIT"
+            if prev_cross_up and is_bull_bar and c_val is not None and l_val is not None:
+                bar_status = "UP_TODAY"
+                in_up_trend = True
+                entry_price = c_val
+                entry_date = date_str
+                sig_low_ref = l_val
+                bar_reason = "交叉翌日陽燭"
+                signal_log.append(f"{date_str}:UP")
 
-        recent_slice = hist_records[-history_days:]
-        recent_signals = "; ".join(
-            f"{x['date']}:{x['status']}" for x in recent_slice if x["status"] in ("BUY", "SELL")
-        )
+        pnl_pct: Optional[float] = None
+        if (in_up_trend or bar_status == "DOWN_TODAY") and entry_price and entry_price != 0 and c_val is not None:
+            pnl_pct = round(((c_val - entry_price) / entry_price) * 100.0, 2)
 
-        rows.append(
-            {
-                "code": item["code"],
-                "yf_code": item["yf_code"],
-                "name": item["name"],
-                "date": last_r["date"],
-                "close": last_r["close"],
-                "pct_change": last_r["pct_change"],
-                "plus_di": last_r["plus_di"],
-                "minus_di": last_r["minus_di"],
-                "adx": last_r["adx"],
-                "sma20": last_r["sma20"],
-                "sma20_falling": last_r["sma20_falling"],
-                "status": top_status,
-                "buy_date": last_buy_date,
-                "buy_price": last_buy_price,
-                "stop_loss": last_r["stop_loss"],
-                "sell_date": last_sell_date,
-                "sell_reason": last_r["sell_reason"],
-                "pnl_pct": last_r["pnl_pct"] if last_r["pnl_pct"] is not None else 0.0,
-                "recent_10d_signals": recent_signals,
-                "history_10d": recent_slice,
-            }
-        )
+        bars_payload.append({
+            "date": date_str,
+            "open": round(o_val, 3) if o_val is not None else None,
+            "high": round(h_val, 3) if h_val is not None else None,
+            "low": round(l_val, 3) if l_val is not None else None,
+            "close": round(c_val, 3) if c_val is not None else None,
+            "pct_change": round(pct_val, 2) if pct_val is not None else None,
+            "sma20": round(sma20_val, 3) if sma20_val is not None else None,
+            "sig_low": round(sig_low_ref, 3) if sig_low_ref is not None else None,
+            "plus_di": round(pdi_val, 2) if pdi_val is not None else None,
+            "minus_di": round(mdi_val, 2) if mdi_val is not None else None,
+            "adx": round(adx_val, 2) if adx_val is not None else None,
+            "status": bar_status,
+            "reason": bar_reason,
+            "pnl_pct": pnl_pct,
+        })
 
-    payload = {
-        "updated_at": datetime.now(HKT).strftime("%Y-%m-%d %H:%M:%S HKT"),
-        "total_scanned": len(rows),
-        "history_days": history_days,
-        "summary": {
-            "buy_today": buy_today,
-            "sell_today": sell_today,
-            "holding": holding,
-        },
-        "data": rows,
+        if i == n - 1:
+            last_status = bar_status
+            last_reason = bar_reason
+
+    latest = bars_payload[-1] if bars_payload else {}
+    # 保留最近約 10 個交易日逐日序列供 Dashboard 展開查閱
+    recent_bars = bars_payload[-10:] if len(bars_payload) > 10 else bars_payload
+    recent_signals = "; ".join(signal_log[-6:])
+
+    return {
+        "status": last_status,
+        "exit_reason": last_reason,
+        "close": latest.get("close"),
+        "pct_change": latest.get("pct_change"),
+        "sma20": latest.get("sma20"),
+        "stop_loss": latest.get("sig_low"),
+        "sig_low": latest.get("sig_low"),
+        "plus_di": latest.get("plus_di"),
+        "minus_di": latest.get("minus_di"),
+        "adx": latest.get("adx"),
+        "buy_date": entry_date if (in_up_trend or last_status == "DOWN_TODAY") else "--",
+        "buy_price": round(entry_price, 3) if (entry_price is not None and (in_up_trend or last_status == "DOWN_TODAY")) else None,
+        "pnl_pct": latest.get("pnl_pct"),
+        "recent_10d_signals": recent_signals,
+        "history_10d": recent_bars,
+        "candles": bars_payload[-90:] if len(bars_payload) > 90 else bars_payload,
     }
 
-    Path(out_file).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+def download_batch(yf_codes: List[str]) -> Dict[str, pd.DataFrame]:
+    """批次下載日線資料（約 1 年長度確保 20 SMA 與 14 期 DMI/ADX 充分預熱）"""
+    if not yf_codes:
+        return {}
+    raw = yf.download(
+        tickers=yf_codes,
+        period="1y",
+        interval="1d",
+        group_by="ticker",
+        auto_adjust=True,
+        threads=True,
+        progress=False,
+    )
+    result: Dict[str, pd.DataFrame] = {}
+    if raw is None or raw.empty:
+        return result
+
+    if isinstance(raw.columns, pd.MultiIndex):
+        top_levels = set(raw.columns.get_level_values(0))
+        for sym in yf_codes:
+            if sym in top_levels:
+                sub = raw[sym].dropna(subset=["Close"])
+                if not sub.empty:
+                    result[sym] = sub
+    else:
+        sym = yf_codes[0]
+        sub = raw.dropna(subset=["Close"])
+        if not sub.empty:
+            result[sym] = sub
+    return result
+
+
+def main() -> None:
+    stocks = load_stock_list()
+    yf_codes = [s["yf_code"] for s in stocks]
+
+    # 分批下載避免單次請求過大
+    price_map: Dict[str, pd.DataFrame] = {}
+    chunk_size = 80
+    for idx in range(0, len(yf_codes), chunk_size):
+        batch = yf_codes[idx : idx + chunk_size]
+        price_map.update(download_batch(batch))
+
+    output_items: List[Dict[str, Any]] = []
+    for s in stocks:
+        df = price_map.get(s["yf_code"])
+        if df is None or len(df) < 25:
+            output_items.append({
+                "code": s["code"],
+                "yf_code": s["yf_code"],
+                "name": s["name"],
+                "status": "NEUTRAL",
+                "exit_reason": "數據不足",
+                "close": None,
+                "pct_change": None,
+                "sma20": None,
+                "stop_loss": None,
+                "sig_low": None,
+                "plus_di": None,
+                "minus_di": None,
+                "adx": None,
+                "buy_date": "--",
+                "buy_price": None,
+                "pnl_pct": None,
+                "recent_10d_signals": "",
+                "history_10d": [],
+                "candles": [],
+            })
+            continue
+
+        ind_df = compute_dmi_adx(df, period=14)
+        ev = evaluate_trend_strategy(ind_df)
+        output_items.append({
+            "code": s["code"],
+            "yf_code": s["yf_code"],
+            "name": s["name"],
+            **ev,
+        })
+
+    now_hkt = datetime.now(HKT).strftime("%Y-%m-%d %H:%M:%S HKT")
+    payload = {
+        "updated_at": now_hkt,
+        "strategy": "HK-DMI Trend Signal v3 (Cross+1 Bull Candle -> Up; Close < 20 SMA or Signal Low -> Down)",
+        "total": len(output_items),
+        "data": output_items,
+    }
+
+    with open(OUTPUT_JSON, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+
+    print(f"已產生 {OUTPUT_JSON}，共 {len(output_items)} 隻標的（更新時間：{now_hkt}）。")
 
 
 if __name__ == "__main__":
