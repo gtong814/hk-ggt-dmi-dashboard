@@ -1,6 +1,8 @@
 import json
 import os
-from datetime import datetime, timezone, timedelta
+import time
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -76,9 +78,11 @@ def clean_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     if not all(col in sub.columns for col in required):
         return pd.DataFrame()
     sub = sub.dropna(subset=["Close"])
+    if sub.empty:
+        return pd.DataFrame()
     sub["Open"] = sub["Open"].fillna(sub["Close"])
-    sub["High"] = sub["High"].fillna(sub[["Open", "Close"]].max(axis=1))
-    sub["Low"] = sub["Low"].fillna(sub[["Open", "Close"]].min(axis=1))
+    sub["High"] = sub["High"].fillna(sub[["Open", "High", "Close"]].max(axis=1))
+    sub["Low"] = sub["Low"].fillna(sub[["Open", "Low", "Close"]].min(axis=1))
     return sub
 
 
@@ -274,39 +278,52 @@ def evaluate_trend_v3(df: pd.DataFrame) -> Dict[str, Any]:
     }
 
 
-def download_batch(yf_codes: List[str]) -> Dict[str, pd.DataFrame]:
-    """批次下載約 1 年日線資料"""
+def download_batch(yf_codes: List[str], retries: int = 2, delay_sec: float = 2.0) -> Dict[str, pd.DataFrame]:
+    """批次下載約 1 年日線資料，失敗時自動重試"""
     if not yf_codes:
         return {}
-    raw = yf.download(
-        tickers=yf_codes,
-        period="1y",
-        interval="1d",
-        group_by="ticker",
-        auto_adjust=True,
-        threads=True,
-        progress=False,
-    )
-    result: Dict[str, pd.DataFrame] = {}
-    if raw is None or raw.empty:
-        return result
 
-    if isinstance(raw.columns, pd.MultiIndex):
-        lvl0 = set(raw.columns.get_level_values(0))
-        lvl1 = set(raw.columns.get_level_values(1))
-        for sym in yf_codes:
-            if sym in lvl0:
-                sub = clean_ohlcv(raw[sym])
-            elif sym in lvl1:
-                sub = clean_ohlcv(raw.xs(sym, axis=1, level=1))
-            else:
-                sub = pd.DataFrame()
-            if not sub.empty:
-                result[sym] = sub
-    else:
-        sub = clean_ohlcv(raw)
-        if not sub.empty:
-            result[yf_codes[0]] = sub
+    result: Dict[str, pd.DataFrame] = {}
+    for attempt in range(retries + 1):
+        try:
+            raw = yf.download(
+                tickers=yf_codes,
+                period="1y",
+                interval="1d",
+                group_by="ticker",
+                auto_adjust=True,
+                threads=True,
+                progress=False,
+            )
+            temp: Dict[str, pd.DataFrame] = {}
+            if raw is not None and not raw.empty:
+                if isinstance(raw.columns, pd.MultiIndex):
+                    lvl0 = set(raw.columns.get_level_values(0))
+                    lvl1 = set(raw.columns.get_level_values(1))
+                    for sym in yf_codes:
+                        if sym in lvl0:
+                            sub = clean_ohlcv(raw[sym])
+                        elif sym in lvl1:
+                            sub = clean_ohlcv(raw.xs(sym, axis=1, level=1))
+                        else:
+                            sub = pd.DataFrame()
+                        if not sub.empty:
+                            temp[sym] = sub
+                else:
+                    sub = clean_ohlcv(raw)
+                    if not sub.empty:
+                        temp[yf_codes[0]] = sub
+
+            result.update(temp)
+            if len(result) >= max(1, int(len(yf_codes) * 0.8)) or attempt == retries:
+                break
+        except Exception as exc:
+            print(f"[WARN] 批次下載第 {attempt + 1} 次失敗：{exc}")
+            if attempt == retries:
+                break
+
+        time.sleep(delay_sec * (attempt + 1))
+
     return result
 
 
@@ -320,7 +337,9 @@ def main() -> None:
         batch = yf_codes[idx : idx + chunk_size]
         price_map.update(download_batch(batch))
 
+    latest_dates: Counter[str] = Counter()
     output_items: List[Dict[str, Any]] = []
+
     for s in stocks:
         df = price_map.get(s["yf_code"])
         if df is None or len(df) < 25:
@@ -352,6 +371,9 @@ def main() -> None:
 
         ind_df = compute_indicators(df, period=14)
         ev = evaluate_trend_v3(ind_df)
+        if ev["history_10d"]:
+            latest_dates[ev["history_10d"][-1]["date"]] += 1
+
         output_items.append({
             "code": s["code"],
             "yf_code": s["yf_code"],
@@ -370,7 +392,8 @@ def main() -> None:
     with open(OUTPUT_JSON, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
-    print(f"已產生 {OUTPUT_JSON}，共 {len(output_items)} 隻標的（更新時間：{now_hkt}）。")
+    top_dates = ", ".join([f"{d} ({cnt})" for d, cnt in latest_dates.most_common(3)]) or "無"
+    print(f"已產生 {OUTPUT_JSON}，共 {len(output_items)} 隻標的（更新時間：{now_hkt}；最新交易日：{top_dates}）。")
 
 
 if __name__ == "__main__":
