@@ -50,7 +50,7 @@
             <h1 class="text-xl md:text-2xl font-bold text-white tracking-tight">
               港股通 DMI 轉升／轉跌勢 Dashboard
             </h1>
-            <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+            <span id="strategyBadge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
               HK-DMI v3.2
             </span>
             <span id="dataSourceBadge" class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
@@ -148,7 +148,7 @@
             id="searchInput"
             type="text"
             oninput="applyFilters()"
-            placeholder="搜尋代號或名稱 (如 00700 / 騰訊)..."
+            placeholder="搜尋代號或名稱 (如 00001 / 長和)..."
             class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-56"
           />
           <button onclick="toggleChartsPanel()" id="toggleChartBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs text-sky-300 font-medium transition cursor-pointer">
@@ -219,8 +219,8 @@
       <div class="card-panel rounded-xl p-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <div>
-            <h2 class="text-sm font-bold text-white" id="rankingChartTitle">升勢標的累計盈虧% 排行榜（Top 15 表現最佳 / 轉弱）</h2>
-            <p class="text-[11px] text-slate-400" id="rankingChartSubtitle">僅統計「今日轉升勢」及「升勢維持中」且具轉升基準價之標的；點擊長條定位股票</p>
+            <h2 class="text-sm font-bold text-white" id="rankingChartTitle">升勢標的累計盈虧% 排行榜（Top 15）</h2>
+            <p class="text-[11px] text-slate-400" id="rankingChartSubtitle">統計「今日轉升勢」及「升勢維持中」且具轉升基準價之標的；點擊長條定位股票</p>
           </div>
           <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700 text-xs self-start">
             <button id="btnRankPnl" onclick="switchRankMode('pnl')" class="px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer">轉升累計盈虧%</button>
@@ -280,7 +280,7 @@
       <div>
         <input id="jsonFileInput" type="file" accept=".json,application/json" onchange="handleJsonFileUpload(event)" class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer" />
       </div>
-      <textarea id="jsonTextInput" rows="10" placeholder='{"updated_at": "2026-12-14 16:15", "stocks": [...]}' class="w-full rounded-lg bg-slate-950 border border-slate-700 p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"></textarea>
+      <textarea id="jsonTextInput" rows="10" placeholder='{"updated_at": "2026-12-14 20:33:40 HKT", "data": [...]}' class="w-full rounded-lg bg-slate-950 border border-slate-700 p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"></textarea>
       <div class="flex justify-end gap-2.5 pt-2">
         <button onclick="closeJsonModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer">取消</button>
         <button onclick="applyPastedJson()" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs text-white font-semibold cursor-pointer">套用 JSON</button>
@@ -306,86 +306,132 @@
     let distChartType = 'doughnut';
     let rankChartMode = 'pnl';
 
-    // 內建示範資料（當本機直接開啟 HTML 或尚未讀取到 data.json 時提供即時預覽）
-    const DEMO_DATA = {
-      updated_at: "示範預覽模式（自動讀取 ./data.json 失敗時顯示）",
-      stocks: [
-        { code: "00700", name: "騰訊控股", status: "TURN_UP", reason: "+DI上穿-DI後收市陽燭 (ADX 28.4)", close: 432.60, change_pct: 2.85, sma20: 416.20, signal_low: 421.00, plus_di: 31.4, minus_di: 16.2, adx: 28.4, turn_up_date: "2026-12-14", turn_down_date: "2026-11-19", turn_up_close: 432.60, pnl_pct: 0.00, recent_10d: "12/14 轉升" },
-        { code: "09988", name: "阿里巴巴-W", status: "UPTREND", reason: "升勢維持中（高於 20 SMA 及訊號低）", close: 94.85, change_pct: 1.44, sma20: 89.40, signal_low: 88.10, plus_di: 34.8, minus_di: 14.5, adx: 33.1, turn_up_date: "2026-12-03", turn_down_date: "2026-11-12", turn_up_close: 89.20, pnl_pct: 6.33, recent_10d: "12/03 轉升" },
-        { code: "03690", name: "美團-W", status: "UPTREND", reason: "升勢中再交叉陽燭更新基準", close: 176.40, change_pct: 3.16, sma20: 165.80, signal_low: 171.20, plus_di: 38.2, minus_di: 13.1, adx: 36.7, turn_up_date: "2026-12-11", turn_down_date: "2026-11-08", turn_up_close: 172.00, pnl_pct: 2.56, recent_10d: "12/11 再轉升" },
-        { code: "01810", name: "小米集團-W", status: "UPTREND", reason: "升勢維持中", close: 31.25, change_pct: 0.97, sma20: 28.90, signal_low: 28.45, plus_di: 41.0, minus_di: 11.8, adx: 42.5, turn_up_date: "2026-11-26", turn_down_date: "2026-10-29", turn_up_close: 28.60, pnl_pct: 9.27, recent_10d: "-" },
-        { code: "00941", name: "中國移動", status: "TURN_UP", reason: "重上 20 SMA 恢復升勢", close: 74.90, change_pct: 1.22, sma20: 74.15, signal_low: 73.60, plus_di: 24.5, minus_di: 19.8, adx: 21.3, turn_up_date: "2026-12-14", turn_down_date: "2026-12-06", turn_up_close: 74.90, pnl_pct: 0.00, recent_10d: "12/14 恢復" },
-        { code: "01211", name: "比亞迪股份", status: "TURN_DOWN", reason: "收市跌穿 20 SMA (274.50)", close: 271.80, change_pct: -2.30, sma20: 274.50, signal_low: 273.00, plus_di: 18.4, minus_di: 26.9, adx: 24.1, turn_up_date: "2026-11-28", turn_down_date: "2026-12-14", turn_up_close: 276.40, pnl_pct: -1.66, recent_10d: "12/14 轉跌" },
-        { code: "02318", name: "中國平安", status: "TURN_DOWN", reason: "收市跌穿轉升訊號最低價 (47.80)", close: 47.35, change_pct: -1.87, sma20: 47.40, signal_low: 47.80, plus_di: 20.1, minus_di: 24.7, adx: 19.6, turn_up_date: "2026-12-05", turn_down_date: "2026-12-14", turn_up_close: 48.20, pnl_pct: -1.76, recent_10d: "12/05 轉升, 12/14 轉跌" },
-        { code: "00388", name: "香港交易所", status: "UPTREND", reason: "升勢維持中", close: 318.00, change_pct: 1.60, sma20: 304.10, signal_low: 301.40, plus_di: 33.9, minus_di: 15.0, adx: 29.8, turn_up_date: "2026-12-02", turn_down_date: "2026-11-15", turn_up_close: 303.60, pnl_pct: 4.74, recent_10d: "12/02 轉升" },
-        { code: "00883", name: "中國海洋石油", status: "NEUTRAL", reason: "未處於升勢（-DI > +DI 盤整）", close: 18.42, change_pct: -0.43, sma20: 18.75, signal_low: null, plus_di: 16.5, minus_di: 25.3, adx: 17.8, turn_up_date: "2026-11-04", turn_down_date: "2026-11-25", turn_up_close: 19.10, pnl_pct: null, recent_10d: "-" },
-        { code: "01024", name: "快手-W", status: "TURN_UP", reason: "+DI上穿-DI後收市陽燭", close: 52.40, change_pct: 4.17, sma20: 49.60, signal_low: 50.10, plus_di: 29.7, minus_di: 17.9, adx: 25.4, turn_up_date: "2026-12-14", turn_down_date: "2026-11-21", turn_up_close: 52.40, pnl_pct: 0.00, recent_10d: "12/14 轉升" },
-        { code: "02020", name: "安踏體育", status: "NEUTRAL", reason: "觀望（等待 +DI 上穿後陽燭確認）", close: 81.15, change_pct: 0.31, sma20: 82.05, signal_low: null, plus_di: 19.2, minus_di: 22.8, adx: 14.9, turn_up_date: "2026-11-01", turn_down_date: "2026-11-29", turn_up_close: 84.50, pnl_pct: null, recent_10d: "-" },
-        { code: "09868", name: "小鵬汽車-W", status: "UPTREND", reason: "升勢維持中", close: 56.90, change_pct: 3.45, sma20: 51.30, signal_low: 50.20, plus_di: 39.5, minus_di: 12.4, adx: 38.9, turn_up_date: "2026-11-29", turn_down_date: "2026-11-10", turn_up_close: 51.00, pnl_pct: 11.57, recent_10d: "-" }
-      ]
-    };
+    // ==================== 狀態與欄位正規化（精準對齊您的 data.json） ====================
+    function normalizeStatus(rawStatus, item = {}) {
+      const s = String(rawStatus ?? item.trend_status ?? item.state ?? '').trim().toUpperCase();
 
-    // ==================== 資料正規化（相容各種 data.json 欄位命名） ====================
-    function normalizeStatus(rawStatus, item) {
-      const s = String(rawStatus || item.trend_status || item.state || '').trim().toUpperCase();
-      if (['TURN_UP', 'TODAY_UP', 'NEW_UP', '今日轉升勢', '轉升勢', '再轉升'].some(k => s.includes(k))) return 'TURN_UP';
-      if (['TURN_DOWN', 'TODAY_DOWN', 'NEW_DOWN', '今日轉跌勢', '轉跌勢'].some(k => s.includes(k))) return 'TURN_DOWN';
-      if (['UPTREND', 'IN_UPTREND', 'HOLD_UP', '升勢維持中', '維持升勢', '恢復升勢'].some(k => s.includes(k))) return 'UPTREND';
+      // 明確的轉升 / 再轉升狀態
+      if (['TURN_UP', 'RE_TURN_UP', 'TODAY_UP', 'NEW_UP', 'TURNUP', '今日轉升勢', '轉升勢', '再轉升', '恢復升勢'].includes(s)) {
+        return 'TURN_UP';
+      }
+      if (s.includes('TURN_UP') || s.includes('RE_TURN_UP') || s.includes('轉升')) {
+        return 'TURN_UP';
+      }
+
+      // 明確的轉跌勢狀態
+      if (['TURN_DOWN', 'TODAY_DOWN', 'NEW_DOWN', 'TURNDOWN', '今日轉跌勢', '轉跌勢'].includes(s)) {
+        return 'TURN_DOWN';
+      }
+      if (s.includes('TURN_DOWN') || s.includes('轉跌')) {
+        return 'TURN_DOWN';
+      }
+
+      // 明確的升勢維持中狀態
+      if (['UPTREND', 'IN_UPTREND', 'UP_TREND', 'HOLD_UP', 'UP', '升勢維持中', '維持升勢'].includes(s)) {
+        return 'UPTREND';
+      }
+      if (s.includes('UPTREND') || s.includes('升勢')) {
+        return 'UPTREND';
+      }
+
       return 'NEUTRAL';
+    }
+
+    function cleanReasonText(item) {
+      const candidates = [
+        item.reason,
+        item.trigger,
+        item.signal_reason,
+        item.exit_reason,
+        item.note,
+        item.description
+      ];
+      for (const c of candidates) {
+        if (c !== undefined && c !== null) {
+          const txt = String(c).trim();
+          if (txt && txt !== '--' && txt !== 'null' && txt !== 'None') {
+            return txt;
+          }
+        }
+      }
+      const st = normalizeStatus(item.status, item);
+      if (st === 'TURN_UP') return '觸發轉升／再轉升訊號';
+      if (st === 'TURN_DOWN') return '觸發轉跌勢訊號';
+      if (st === 'UPTREND') return '升勢維持中';
+      return '中性／觀望';
     }
 
     function normalizeDataset(payload) {
       let list = [];
       let updatedAt = '--';
+      let strategy = 'HK-DMI v3.2';
 
       if (Array.isArray(payload)) {
         list = payload;
       } else if (payload && typeof payload === 'object') {
         updatedAt = payload.updated_at || payload.last_updated || payload.timestamp || payload.date || '--';
-        list = payload.stocks || payload.data || payload.items || payload.records || [];
+        if (payload.strategy) strategy = String(payload.strategy);
+        list = payload.data || payload.stocks || payload.items || payload.records || [];
       }
 
       const normalized = list.map((item, idx) => {
         const close = parseFloat(item.close ?? item.price ?? item.last_close ?? 0) || 0;
         const sma20 = parseFloat(item.sma20 ?? item.sma_20 ?? item.ma20 ?? 0) || 0;
-        const signalLow = item.signal_low !== null && item.signal_low !== undefined && item.signal_low !== ''
-          ? parseFloat(item.signal_low ?? item.sig_low ?? item.low_ref)
+
+        const rawSigLow = item.sig_low ?? item.signal_low ?? item.stop_loss ?? item.low_ref;
+        const signalLow = rawSigLow !== null && rawSigLow !== undefined && rawSigLow !== ''
+          ? parseFloat(rawSigLow)
           : null;
-        const turnUpClose = item.turn_up_close !== null && item.turn_up_close !== undefined && item.turn_up_close !== ''
-          ? parseFloat(item.turn_up_close ?? item.entry_price ?? item.signal_close)
+
+        const rawUpPrice = item.up_price ?? item.buy_price ?? item.turn_up_close ?? item.entry_price;
+        const turnUpClose = rawUpPrice !== null && rawUpPrice !== undefined && rawUpPrice !== ''
+          ? parseFloat(rawUpPrice)
           : null;
 
         let pnlPct = item.pnl_pct !== null && item.pnl_pct !== undefined && item.pnl_pct !== ''
           ? parseFloat(item.pnl_pct)
           : (turnUpClose && close ? ((close - turnUpClose) / turnUpClose) * 100 : null);
 
-        const recent10d = String(item.recent_10d ?? item.recent_signals ?? item.signals_10d ?? '-').trim();
-        const hasRecent10d = Boolean(item.has_recent_10d) || (recent10d !== '' && recent10d !== '-' && recent10d !== '無' && recent10d !== 'null');
+        // 處理 recent_10d_signals（可能是字串或陣列）
+        let recent10d = '-';
+        if (Array.isArray(item.recent_10d_signals)) {
+          recent10d = item.recent_10d_signals.length > 0 ? item.recent_10d_signals.join(', ') : '-';
+        } else {
+          const r = String(item.recent_10d_signals ?? item.recent_10d ?? item.recent_signals ?? '-').trim();
+          recent10d = r || '-';
+        }
+        const hasRecent10d = Boolean(item.has_recent_10d) || (recent10d !== '-' && recent10d !== '無' && recent10d !== 'null');
+
+        // 處理 history_10d
+        const histArray = Array.isArray(item.history_10d)
+          ? item.history_10d
+          : (Array.isArray(item.history) ? item.history : null);
 
         return {
           code: String(item.code ?? item.symbol ?? item.ticker ?? `STK${idx}`).padStart(5, '0'),
+          yf_code: String(item.yf_code ?? ''),
           name: String(item.name ?? item.stock_name ?? item.title ?? '--'),
           status: normalizeStatus(item.status, item),
-          rawStatusLabel: String(item.status_label ?? item.status_text ?? ''),
-          reason: String(item.reason ?? item.trigger ?? item.note ?? item.description ?? '--'),
+          rawStatus: String(item.status ?? ''),
+          reason: cleanReasonText(item),
           close,
-          change_pct: parseFloat(item.change_pct ?? item.pct_change ?? item.chg_pct ?? 0) || 0,
+          change_pct: parseFloat(item.pct_change ?? item.change_pct ?? item.chg_pct ?? 0) || 0,
           sma20,
-          signal_low: isNaN(signalLow) ? null : signalLow,
+          signal_low: signalLow !== null && !isNaN(signalLow) ? signalLow : null,
           plus_di: parseFloat(item.plus_di ?? item.pdi ?? item.di_plus ?? 0) || 0,
           minus_di: parseFloat(item.minus_di ?? item.mdi ?? item.di_minus ?? 0) || 0,
           adx: parseFloat(item.adx ?? 0) || 0,
-          turn_up_date: String(item.turn_up_date ?? item.up_date ?? '-'),
-          turn_down_date: String(item.turn_down_date ?? item.down_date ?? '-'),
-          turn_up_close: isNaN(turnUpClose) ? null : turnUpClose,
-          pnl_pct: isNaN(pnlPct) ? null : pnlPct,
-          recent_10d: recent10d || '-',
+          turn_up_date: String(item.up_date ?? item.turn_up_date ?? item.buy_date ?? '-'),
+          turn_down_date: String(item.last_down_date ?? item.turn_down_date ?? item.down_date ?? '-'),
+          turn_up_close: turnUpClose !== null && !isNaN(turnUpClose) ? turnUpClose : null,
+          pnl_pct: pnlPct !== null && !isNaN(pnlPct) ? pnlPct : null,
+          recent_10d: recent10d,
           has_recent_10d: hasRecent10d,
-          history: Array.isArray(item.history) ? item.history : null
+          history_10d: histArray
         };
       });
 
-      return { updatedAt, stocks: normalized };
+      return { updatedAt, strategy, stocks: normalized };
     }
 
     // ==================== 載入資料流程 ====================
@@ -396,8 +442,18 @@
         const json = await res.json();
         loadPayloadIntoState(json, '線上 data.json', 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30');
       } catch (err) {
-        console.warn('未能讀取 ./data.json，改用內建示範數據：', err);
-        loadPayloadIntoState(DEMO_DATA, '示範數據（可載入 data.json）', 'bg-amber-500/15 text-amber-300 border-amber-500/30');
+        console.warn('未能讀取 ./data.json：', err);
+        document.getElementById('lastUpdatedText').textContent = '--';
+        document.getElementById('scannedCountText').textContent = '0 隻';
+        const badge = document.getElementById('dataSourceBadge');
+        badge.textContent = '無法讀取 data.json';
+        badge.className = 'px-2.5 py-0.5 text-xs font-medium rounded-full border bg-rose-500/15 text-rose-300 border-rose-500/30';
+        document.getElementById('stockTableBody').innerHTML = `
+          <tr>
+            <td colspan="17" class="py-12 text-center text-slate-400">
+              未能自動載入 ./data.json（${err.message}）。您可點擊右上角「載入 data.json」手動選擇或貼上 JSON。
+            </td>
+          </tr>`;
       }
     }
 
@@ -406,6 +462,10 @@
       rawStocks = parsed.stocks;
       document.getElementById('lastUpdatedText').textContent = parsed.updatedAt;
       document.getElementById('scannedCountText').textContent = `${rawStocks.length} 隻`;
+
+      const stratBadge = document.getElementById('strategyBadge');
+      stratBadge.textContent = parsed.strategy;
+      stratBadge.title = parsed.strategy;
 
       const badge = document.getElementById('dataSourceBadge');
       badge.textContent = badgeText;
@@ -462,7 +522,8 @@
         if (keyword) {
           const matchCode = s.code.toLowerCase().includes(keyword);
           const matchName = s.name.toLowerCase().includes(keyword);
-          if (!matchCode && !matchName) return false;
+          const matchYf = s.yf_code.toLowerCase().includes(keyword);
+          if (!matchCode && !matchName && !matchYf) return false;
         }
         return true;
       });
@@ -498,12 +559,12 @@
     }
 
     // ==================== 渲染表格與單股展開診斷圖 ====================
-    function getStatusBadgeHtml(status, customLabel) {
+    function getStatusBadgeHtml(status, rawStatus) {
       const map = {
-        TURN_UP: { text: customLabel || '今日轉升勢', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
-        TURN_DOWN: { text: customLabel || '今日轉跌勢', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
-        UPTREND: { text: customLabel || '升勢維持中', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
-        NEUTRAL: { text: customLabel || '中性／觀望', cls: 'bg-slate-700/60 text-slate-300 border-slate-600' }
+        TURN_UP: { text: rawStatus && rawStatus !== 'TURN_UP' ? rawStatus : '今日轉升勢', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+        TURN_DOWN: { text: rawStatus && rawStatus !== 'TURN_DOWN' ? rawStatus : '今日轉跌勢', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
+        UPTREND: { text: rawStatus && rawStatus !== 'UPTREND' ? rawStatus : '升勢維持中', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+        NEUTRAL: { text: '中性／觀望', cls: 'bg-slate-700/60 text-slate-300 border-slate-600' }
       };
       const cfg = map[status] || map.NEUTRAL;
       return `<span class="px-2 py-0.5 rounded text-[11px] font-semibold border whitespace-nowrap ${cfg.cls}">${cfg.text}</span>`;
@@ -524,7 +585,6 @@
 
     function renderTable() {
       const tbody = document.getElementById('stockTableBody');
-      // 清除舊的展開列圖表
       Object.values(rowMiniCharts).forEach(ch => ch && ch.destroy());
       rowMiniCharts = {};
 
@@ -548,15 +608,15 @@
             </td>
             <td class="py-2.5 px-3 font-mono font-semibold text-indigo-300">${s.code}</td>
             <td class="py-2.5 px-3 font-medium text-white whitespace-nowrap">${s.name}</td>
-            <td class="py-2.5 px-3">${getStatusBadgeHtml(s.status, s.rawStatusLabel)}</td>
+            <td class="py-2.5 px-3">${getStatusBadgeHtml(s.status, s.rawStatus)}</td>
             <td class="py-2.5 px-3 text-slate-300 max-w-xs truncate" title="${s.reason}">${s.reason}</td>
             <td class="py-2.5 px-3 text-right font-mono font-semibold ${closeColor}">${fmtNum(s.close)}</td>
             <td class="py-2.5 px-3 text-right">${fmtSignedPct(s.change_pct)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-slate-300">${fmtNum(s.sma20)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-300">${fmtNum(s.sma20, 3)}</td>
             <td class="py-2.5 px-3 text-right font-mono text-amber-300/90">${fmtNum(s.signal_low)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${fmtNum(s.plus_di, 1)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-rose-400">${fmtNum(s.minus_di, 1)}</td>
-            <td class="py-2.5 px-3 text-right font-mono font-semibold ${s.adx >= 25 ? 'text-sky-300' : 'text-slate-300'}">${fmtNum(s.adx, 1)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${fmtNum(s.plus_di, 2)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-rose-400">${fmtNum(s.minus_di, 2)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-semibold ${s.adx >= 25 ? 'text-sky-300' : 'text-slate-300'}">${fmtNum(s.adx, 2)}</td>
             <td class="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">${s.turn_up_date}</td>
             <td class="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">${s.turn_down_date}</td>
             <td class="py-2.5 px-3 text-right font-mono text-slate-300">${fmtNum(s.turn_up_close)}</td>
@@ -568,15 +628,15 @@
         if (isExpanded) {
           const distSmaPct = s.sma20 > 0 ? (((s.close - s.sma20) / s.sma20) * 100).toFixed(2) + '%' : '--';
           const distLowPct = s.signal_low > 0 ? (((s.close - s.signal_low) / s.signal_low) * 100).toFixed(2) + '%' : '--';
-          const diSpread = (s.plus_di - s.minus_di).toFixed(1);
+          const diSpread = (s.plus_di - s.minus_di).toFixed(2);
 
           html += `
             <tr class="bg-slate-900/90">
               <td colspan="17" class="p-4 border-b border-slate-700">
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
                   <div class="lg:col-span-5 space-y-2 text-xs">
-                    <div class="text-sm font-bold text-white">${s.code} ${s.name} — 技術風控診斷</div>
-                    <div class="text-slate-300">完整觸發說明：<span class="text-slate-100">${s.reason}</span></div>
+                    <div class="text-sm font-bold text-white">${s.code} ${s.name} (${s.yf_code || 'HK'}) — 技術風控診斷</div>
+                    <div class="text-slate-300">觸發／狀態說明：<span class="text-slate-100">${s.reason}</span></div>
                     <div class="grid grid-cols-3 gap-2 pt-1">
                       <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
                         <div class="text-slate-400">距 20 SMA 空間</div>
@@ -588,11 +648,11 @@
                       </div>
                       <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
                         <div class="text-slate-400">+DI / -DI 淨差</div>
-                        <div class="font-mono font-bold text-sm mt-0.5 ${parseFloat(diSpread) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${diSpread > 0 ? '+' + diSpread : diSpread}</div>
+                        <div class="font-mono font-bold text-sm mt-0.5 ${parseFloat(diSpread) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${parseFloat(diSpread) > 0 ? '+' + diSpread : diSpread}</div>
                       </div>
                     </div>
                   </div>
-                  <div class="lg:col-span-7 bg-slate-950/80 border border-slate-800 rounded-lg p-3 h-44">
+                  <div class="lg:col-span-7 bg-slate-950/80 border border-slate-800 rounded-lg p-3 h-48">
                     <canvas id="miniChart-${s.code}"></canvas>
                   </div>
                 </div>
@@ -604,7 +664,6 @@
 
       tbody.innerHTML = html;
 
-      // 渲染已展開列的迷你圖表
       filteredStocks.forEach(s => {
         if (expandedCodes.has(s.code)) {
           renderRowDetailChart(s);
@@ -625,24 +684,30 @@
       const ctx = document.getElementById(`miniChart-${stock.code}`);
       if (!ctx) return;
 
-      // 若 data.json 內含 history 陣列則繪製走勢折線，否則繪製關鍵價位風控對比長條圖
-      if (stock.history && stock.history.length > 1) {
-        const labels = stock.history.map(h => h.date || '');
-        const closes = stock.history.map(h => h.close);
-        const smas = stock.history.map(h => h.sma20);
+      // 優先使用您的 history_10d 繪製 10 日走勢折線圖
+      if (stock.history_10d && stock.history_10d.length > 1) {
+        const labels = stock.history_10d.map(h => h.date || '');
+        const closes = stock.history_10d.map(h => parseFloat(h.close));
+        const smas = stock.history_10d.map(h => parseFloat(h.sma20));
+        const sigLows = stock.history_10d.map(h => h.sig_low !== undefined && h.sig_low !== null ? parseFloat(h.sig_low) : null);
+
         rowMiniCharts[stock.code] = new Chart(ctx, {
           type: 'line',
           data: {
             labels,
             datasets: [
-              { label: '收市價', data: closes, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.15)', tension: 0.25, fill: true },
-              { label: '20 SMA', data: smas, borderColor: '#f59e0b', borderDash: [4, 4], tension: 0.25 }
+              { label: '收市價 (Close)', data: closes, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.12)', tension: 0.25, fill: true, pointRadius: 3 },
+              { label: '20 SMA', data: smas, borderColor: '#f59e0b', borderDash: [4, 4], tension: 0.25, pointRadius: 2 },
+              { label: '訊號燭最低 (sig_low)', data: sigLows, borderColor: '#f43f5e', borderDash: [2, 3], tension: 0, pointRadius: 2 }
             ]
           },
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+            plugins: {
+              legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 12 } },
+              title: { display: true, text: '近 10 日收市價 vs 20 SMA & 訊號最低價', color: '#cbd5e1', font: { size: 11 } }
+            },
             scales: {
               x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } },
               y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } }
@@ -652,9 +717,10 @@
         return;
       }
 
+      // 後備：繪製關鍵價位風控對比圖
       const items = [
-        { label: '轉升基準價', val: stock.turn_up_close, color: 'rgba(129, 140, 248, 0.85)' },
-        { label: '訊號燭最低 (止蝕參考)', val: stock.signal_low, color: 'rgba(251, 191, 36, 0.85)' },
+        { label: '轉升基準價 (up_price)', val: stock.turn_up_close, color: 'rgba(129, 140, 248, 0.85)' },
+        { label: '訊號燭最低 (sig_low)', val: stock.signal_low, color: 'rgba(251, 191, 36, 0.85)' },
         { label: '20 SMA 均線', val: stock.sma20, color: 'rgba(56, 189, 248, 0.85)' },
         { label: '最新收市價', val: stock.close, color: stock.close >= stock.sma20 ? 'rgba(52, 211, 153, 0.9)' : 'rgba(251, 113, 133, 0.9)' }
       ].filter(i => i.val !== null && i.val > 0);
@@ -727,7 +793,6 @@
       renderRankingChart();
     }
 
-    // 1. 趨勢狀態分佈圖
     function renderStatusDistChart() {
       const ctx = document.getElementById('statusDistChart');
       if (!ctx) return;
@@ -754,8 +819,7 @@
           maintainAspectRatio: false,
           onClick: (_, elements) => {
             if (elements.length > 0) {
-              const idx = elements[0].index;
-              setStatusFilter(statusKeys[idx]);
+              setStatusFilter(statusKeys[elements[0].index]);
             }
           },
           plugins: {
@@ -773,7 +837,6 @@
       });
     }
 
-    // 2. +DI vs -DI 動能象限氣泡圖
     function renderDmiQuadrantChart() {
       const ctx = document.getElementById('dmiQuadrantChart');
       if (!ctx) return;
@@ -786,12 +849,12 @@
         NEUTRAL: { label: '中性／觀望', color: 'rgba(148, 163, 184, 0.55)', data: [] }
       };
 
-      filteredStocks.slice(0, 150).forEach(s => {
+      filteredStocks.slice(0, 200).forEach(s => {
         const target = groups[s.status] || groups.NEUTRAL;
         target.data.push({
           x: s.minus_di,
           y: s.plus_di,
-          r: Math.max(4, Math.min(16, (s.adx || 15) / 3)),
+          r: Math.max(3.5, Math.min(15, (s.adx || 15) / 3.2)),
           stock: s
         });
       });
@@ -853,7 +916,6 @@
       });
     }
 
-    // 3. ADX 趨勢強度分層堆疊圖
     function renderAdxBucketChart() {
       const ctx = document.getElementById('adxBucketChart');
       if (!ctx) return;
@@ -906,7 +968,6 @@
       });
     }
 
-    // 4. 盈虧% / 單日升跌% 排行榜
     function renderRankingChart() {
       const ctx = document.getElementById('rankingBarChart');
       if (!ctx) return;
@@ -1049,7 +1110,6 @@
       URL.revokeObjectURL(url);
     }
 
-    // 啟動
     window.addEventListener('DOMContentLoaded', initDashboard);
   </script>
 </body>
