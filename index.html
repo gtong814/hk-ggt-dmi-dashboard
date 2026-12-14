@@ -172,7 +172,7 @@
     <!-- ==================== 互動視覺化圖表區 ==================== -->
     <section id="chartsSection" class="space-y-4">
 
-      <!-- 個股走勢圖面板（支援 10 日雙窗格走勢 + TradingView Chart Widget + 複製 Pine Script） -->
+      <!-- 個股走勢圖面板（主圖：綠升紅跌陰陽燭＋20 SMA＋訊號標籤；副圖：DMI +DI / -DI / ADX） -->
       <div class="card-panel rounded-xl p-4 space-y-3">
         <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div class="flex flex-wrap items-center gap-2.5">
@@ -193,7 +193,7 @@
 
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700">
-              <button id="btnView10d" onclick="switchChartEngine('10d')" class="px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer">10日雙窗格</button>
+              <button id="btnView10d" onclick="switchChartEngine('10d')" class="px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer">10日陰陽燭</button>
               <button id="btnViewTv" onclick="switchChartEngine('tv')" class="px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer">TradingView K 線</button>
             </div>
             <button onclick="copyPineScript()" id="btnCopyPine" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-medium transition cursor-pointer">
@@ -238,19 +238,21 @@
           </div>
         </div>
 
-        <!-- 模式 A：10 日雙窗格走勢圖 -->
+        <!-- 模式 A：10 日陰陽燭走勢圖 -->
         <div id="view10dContainer" class="space-y-2">
-          <div class="flex flex-wrap items-center justify-end gap-3 text-xs">
-            <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700">
-              <input id="showHighLowBand" type="checkbox" checked onchange="renderSingleStockChart()" class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
-              <span>顯示高低影線區間</span>
-            </label>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+              <span><i class="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500 mr-1 align-middle"></i>陽燭 (收 ≥ 開)</span>
+              <span><i class="inline-block w-2.5 h-2.5 rounded-sm bg-rose-500 mr-1 align-middle"></i>陰燭 (收 &lt; 開)</span>
+              <span><i class="inline-block w-3 h-0.5 bg-sky-400 mr-1 align-middle"></i>20 SMA</span>
+              <span><i class="inline-block w-3 h-0.5 bg-amber-400 mr-1 align-middle"></i>訊號燭最低 (sig_low)</span>
+            </div>
             <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700">
               <input id="showSignalTags" type="checkbox" checked onchange="renderSingleStockChart()" class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
               <span>標記轉升／轉跌標籤</span>
             </label>
           </div>
-          <div class="relative h-72 w-full bg-slate-950/70 rounded-t-lg p-3 border border-slate-800/90 border-b-0">
+          <div class="relative h-80 w-full bg-slate-950/70 rounded-t-lg p-3 border border-slate-800/90 border-b-0">
             <canvas id="singlePriceChart"></canvas>
           </div>
           <div class="relative h-40 w-full bg-slate-950/70 rounded-b-lg p-3 border border-slate-800/90">
@@ -642,10 +644,7 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
         enable_publishing: false,
         hide_top_toolbar: false,
         allow_symbol_change: true,
-        studies: [
-          "MASimple@tv-basicstudies",
-          "DMI@tv-basicstudies"
-        ],
+        studies: ["MASimple@tv-basicstudies", "DMI@tv-basicstudies"],
         container_id: "tv_widget_inner"
       });
     }
@@ -700,6 +699,84 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
       return null;
     }
 
+    // ==================== 陰陽燭繪製外掛（綠升紅跌 + 影線 + 訊號標籤） ====================
+    function createCandlestickPlugin(hist, showTags) {
+      return {
+        id: 'hkCandlestickPlugin',
+        afterDatasetsDraw(chart) {
+          const { ctx, chartArea, scales: { x, y } } = chart;
+          if (!chartArea) return;
+
+          const count = hist.length;
+          const stepW = count > 1
+            ? Math.abs(x.getPixelForValue(1) - x.getPixelForValue(0))
+            : 36;
+          const bodyW = Math.max(6, Math.min(22, stepW * 0.56));
+
+          hist.forEach((h, idx) => {
+            const openVal = parseFloat(h.open ?? h.close);
+            const closeVal = parseFloat(h.close);
+            const highVal = parseFloat(h.high ?? Math.max(openVal, closeVal));
+            const lowVal = parseFloat(h.low ?? Math.min(openVal, closeVal));
+            if ([openVal, closeVal, highVal, lowVal].some(v => isNaN(v))) return;
+
+            const px = x.getPixelForValue(idx);
+            const pyOpen = y.getPixelForValue(openVal);
+            const pyClose = y.getPixelForValue(closeVal);
+            const pyHigh = y.getPixelForValue(highVal);
+            const pyLow = y.getPixelForValue(lowVal);
+
+            // 陽燭（收 >= 開）：翠綠；陰燭（收 < 開）：玫瑰紅
+            const isBull = closeVal >= openVal;
+            const strokeCol = isBull ? '#10b981' : '#f43f5e';
+            const fillCol = isBull ? 'rgba(16, 185, 129, 0.88)' : 'rgba(244, 63, 94, 0.88)';
+
+            ctx.save();
+            // 1. 上下影線
+            ctx.strokeStyle = strokeCol;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(px, pyHigh);
+            ctx.lineTo(px, pyLow);
+            ctx.stroke();
+
+            // 2. 燭身矩形
+            const topY = Math.min(pyOpen, pyClose);
+            const rectH = Math.max(2, Math.abs(pyClose - pyOpen));
+            ctx.fillStyle = fillCol;
+            ctx.fillRect(px - bodyW / 2, topY, bodyW, rectH);
+            ctx.strokeStyle = strokeCol;
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(px - bodyW / 2, topY, bodyW, rectH);
+
+            // 3. 轉升／轉跌標籤
+            if (showTags) {
+              const tagText = getSignalBadgeTag(h.status, h.raw_status || h.status);
+              if (tagText) {
+                const isUp = tagText.includes('升');
+                ctx.font = 'bold 10px sans-serif';
+                const padX = 5;
+                const boxW = ctx.measureText(tagText).width + padX * 2;
+                const boxH = 16;
+                const boxY = isUp ? pyHigh - boxH - 5 : pyLow + 5;
+
+                ctx.fillStyle = isUp ? '#059669' : '#e11d48';
+                ctx.beginPath();
+                ctx.roundRect(px - boxW / 2, boxY, boxW, boxH, 3);
+                ctx.fill();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(tagText, px, boxY + boxH / 2 + 0.5);
+              }
+            }
+            ctx.restore();
+          });
+        }
+      };
+    }
+
     function renderSingleStockChart() {
       const priceCanvas = document.getElementById('singlePriceChart');
       const dmiCanvas = document.getElementById('singleDmiSubChart');
@@ -732,79 +809,43 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
       if (singlePriceChartInstance) singlePriceChartInstance.destroy();
       if (singleDmiSubChartInstance) singleDmiSubChartInstance.destroy();
 
-      const showHighLow = document.getElementById('showHighLowBand')?.checked ?? true;
       const showTags = document.getElementById('showSignalTags')?.checked ?? true;
       const hist = Array.isArray(stock.history_10d) && stock.history_10d.length > 0 ? stock.history_10d : [];
 
       if (hist.length > 0) {
         const labels = hist.map(h => h.date || '');
-        const closes = hist.map(h => parseFloat(h.close));
-        const highs = hist.map(h => h.high !== undefined && h.high !== null ? parseFloat(h.high) : null);
-        const lows = hist.map(h => h.low !== undefined && h.low !== null ? parseFloat(h.low) : null);
         const smas = hist.map(h => h.sma20 !== undefined && h.sma20 !== null ? parseFloat(h.sma20) : null);
         const sigLows = hist.map(h => h.sig_low !== undefined && h.sig_low !== null ? parseFloat(h.sig_low) : null);
 
-        const datasets = [];
-        if (showHighLow && highs.some(v => v !== null) && lows.some(v => v !== null)) {
-          datasets.push({
-            label: '最高 (High)',
-            data: highs,
-            borderColor: 'rgba(148, 163, 184, 0.55)',
-            backgroundColor: 'rgba(56, 189, 248, 0.08)',
-            borderWidth: 1.2,
-            borderDash: [2, 2],
-            tension: 0.2,
-            pointRadius: 2,
-            fill: '+1'
+        // 計算高低極值以撐開 Y 軸比例尺，讓陰陽燭更清晰
+        const allPricePts = [];
+        hist.forEach(h => {
+          ['open', 'high', 'low', 'close', 'sma20', 'sig_low'].forEach(k => {
+            const v = parseFloat(h[k]);
+            if (!isNaN(v) && v > 0) allPricePts.push(v);
           });
-          datasets.push({
-            label: '最低 (Low)',
-            data: lows,
-            borderColor: 'rgba(148, 163, 184, 0.55)',
-            backgroundColor: 'rgba(56, 189, 248, 0.08)',
-            borderWidth: 1.2,
-            borderDash: [2, 2],
-            tension: 0.2,
-            pointRadius: 2,
-            fill: false
-          });
-        }
+        });
+        const minP = allPricePts.length ? Math.min(...allPricePts) : 0;
+        const maxP = allPricePts.length ? Math.max(...allPricePts) : 1;
+        const padP = Math.max(0.02, (maxP - minP) * 0.12);
 
-        datasets.push({
-          label: '收市價 (Close)',
-          data: closes,
-          borderColor: '#38bdf8',
-          borderWidth: 2.5,
-          tension: 0.22,
-          pointRadius: 4,
-          pointBackgroundColor: closes.map((val, i) => {
-            const hItem = hist[i];
-            const hSt = normalizeStatus(hItem.status, hItem);
-            if (hSt === 'TURN_UP') return '#10b981';
-            if (hSt === 'TURN_DOWN') return '#f43f5e';
-            const prev = i > 0 ? closes[i - 1] : val;
-            return val >= prev ? '#34d399' : '#fb7185';
-          }),
-          segment: {
-            borderColor: (ctx) => (ctx.p1.parsed.y >= ctx.p0.parsed.y ? '#34d399' : '#fb7185')
+        const datasets = [
+          {
+            label: '20 SMA',
+            data: smas,
+            borderColor: '#38bdf8',
+            borderWidth: 1.8,
+            borderDash: [5, 3],
+            tension: 0.2,
+            pointRadius: 2
           }
-        });
-
-        datasets.push({
-          label: '20 SMA',
-          data: smas,
-          borderColor: '#38bdf8',
-          borderWidth: 1.6,
-          borderDash: [5, 3],
-          tension: 0.22,
-          pointRadius: 1.5
-        });
+        ];
 
         if (sigLows.some(v => v !== null)) {
           datasets.push({
             label: '訊號燭最低 (sig_low)',
             data: sigLows,
-            borderColor: 'rgba(244, 63, 94, 0.85)',
+            borderColor: '#fbbf24',
             borderWidth: 1.5,
             borderDash: [3, 3],
             tension: 0,
@@ -812,42 +853,10 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
           });
         }
 
-        const signalLabelsPlugin = {
-          id: 'signalLabelsPlugin',
-          afterDatasetsDraw(chart) {
-            if (!showTags) return;
-            const { ctx, scales: { x, y } } = chart;
-            hist.forEach((h, idx) => {
-              const tagText = getSignalBadgeTag(h.status, h.raw_status || h.status);
-              if (!tagText) return;
-              const px = x.getPixelForValue(idx);
-              const py = y.getPixelForValue(parseFloat(h.close));
-              const isUp = tagText.includes('升');
-              const yOffset = isUp ? py - 22 : py + 12;
-
-              ctx.save();
-              ctx.font = 'bold 10px sans-serif';
-              const padX = 5;
-              const boxW = ctx.measureText(tagText).width + padX * 2;
-              const boxH = 16;
-              ctx.fillStyle = isUp ? '#059669' : '#e11d48';
-              ctx.beginPath();
-              ctx.roundRect(px - boxW / 2, yOffset, boxW, boxH, 3);
-              ctx.fill();
-
-              ctx.fillStyle = '#ffffff';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText(tagText, px, yOffset + boxH / 2 + 0.5);
-              ctx.restore();
-            });
-          }
-        };
-
         singlePriceChartInstance = new Chart(priceCanvas, {
           type: 'line',
           data: { labels, datasets },
-          plugins: [signalLabelsPlugin],
+          plugins: [createCandlestickPlugin(hist, showTags)],
           options: {
             responsive: true,
             maintainAspectRatio: false,
@@ -856,14 +865,34 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
               legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 12 } },
               title: {
                 display: true,
-                text: `${stock.code} ${stock.name} — 主圖走勢（含高低區間、20 SMA 與轉升／轉跌標記）`,
+                text: `${stock.code} ${stock.name} — 近 10 日陰陽燭走勢（20 SMA & 訊號最低）`,
                 color: '#f1f5f9',
                 font: { size: 12 }
+              },
+              tooltip: {
+                callbacks: {
+                  afterBody: (items) => {
+                    const idx = items[0]?.dataIndex;
+                    if (idx === undefined || !hist[idx]) return [];
+                    const h = hist[idx];
+                    return [
+                      `開市: ${h.open ?? '--'}  最高: ${h.high ?? '--'}`,
+                      `最低: ${h.low ?? '--'}  收市: ${h.close ?? '--'}`,
+                      `狀態: ${h.status || 'NEUTRAL'}${h.reason && h.reason !== '--' ? ' (' + h.reason + ')' : ''}`
+                    ];
+                  }
+                }
               }
             },
             scales: {
               x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.28)' } },
-              y: { position: 'right', ticks: { color: '#cbd5e1', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } }
+              y: {
+                position: 'right',
+                min: Number((minP - padP).toFixed(3)),
+                max: Number((maxP + padP).toFixed(3)),
+                ticks: { color: '#cbd5e1', font: { size: 10 } },
+                grid: { color: 'rgba(51,65,85,0.35)' }
+              }
             }
           }
         });
@@ -901,6 +930,9 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
           strip.innerHTML = `
             <div class="flex gap-2 min-w-max py-1">
               ${hist.map(h => {
+                const o = parseFloat(h.open ?? h.close);
+                const c = parseFloat(h.close);
+                const isBull = c >= o;
                 const stNorm = normalizeStatus(h.status, h);
                 const borderCls = stNorm === 'TURN_UP'
                   ? 'border-emerald-500/60 bg-emerald-950/30'
@@ -913,9 +945,9 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
                 const chgStr = isNaN(chg) ? '' : `<span class="${chg >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>`;
                 return `
                   <div class="border ${borderCls} rounded-lg px-2.5 py-1.5 text-[11px] leading-snug">
-                    <div class="font-mono text-slate-300 font-semibold">${h.date || '--'} ${chgStr}</div>
-                    <div class="font-mono text-white">收 ${parseFloat(h.close).toFixed(2)} <span class="text-slate-400">| 20SMA ${h.sma20 ? parseFloat(h.sma20).toFixed(2) : '--'}</span></div>
-                    <div class="text-slate-400 truncate max-w-[165px]">${h.status || 'NEUTRAL'}${h.reason && h.reason !== '--' ? ' · ' + h.reason : ''}</div>
+                    <div class="font-mono text-slate-300 font-semibold">${h.date || '--'} ${chgStr} <span class="${isBull ? 'text-emerald-400' : 'text-rose-400'}">[${isBull ? '陽' : '陰'}]</span></div>
+                    <div class="font-mono text-white">開 ${!isNaN(o) ? o.toFixed(2) : '--'} 收 ${!isNaN(c) ? c.toFixed(2) : '--'} <span class="text-slate-400">| SMA ${h.sma20 ? parseFloat(h.sma20).toFixed(2) : '--'}</span></div>
+                    <div class="text-slate-400 truncate max-w-[175px]">${h.status || 'NEUTRAL'}${h.reason && h.reason !== '--' ? ' · ' + h.reason : ''}</div>
                   </div>
                 `;
               }).join('')}
@@ -1156,7 +1188,6 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
 
       if (stock.history_10d && stock.history_10d.length > 1) {
         const labels = stock.history_10d.map(h => h.date || '');
-        const closes = stock.history_10d.map(h => parseFloat(h.close));
         const smas = stock.history_10d.map(h => parseFloat(h.sma20));
         const sigLows = stock.history_10d.map(h => h.sig_low !== undefined && h.sig_low !== null ? parseFloat(h.sig_low) : null);
 
@@ -1165,15 +1196,15 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
           data: {
             labels,
             datasets: [
-              { label: '收市價 (Close)', data: closes, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.12)', tension: 0.25, fill: true, pointRadius: 3 },
-              { label: '20 SMA', data: smas, borderColor: '#f59e0b', borderDash: [4, 4], tension: 0.25, pointRadius: 2 },
-              { label: '訊號燭最低 (sig_low)', data: sigLows, borderColor: '#f43f5e', borderDash: [2, 3], tension: 0, pointRadius: 2 }
+              { label: '20 SMA', data: smas, borderColor: '#38bdf8', borderDash: [4, 4], tension: 0.25, pointRadius: 2 },
+              { label: '訊號燭最低 (sig_low)', data: sigLows, borderColor: '#fbbf24', borderDash: [2, 3], tension: 0, pointRadius: 2 }
             ]
           },
+          plugins: [createCandlestickPlugin(stock.history_10d, false)],
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 12 } }, title: { display: true, text: '近 10 日收市價 vs 20 SMA & 訊號最低價', color: '#cbd5e1', font: { size: 11 } } },
+            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 12 } }, title: { display: true, text: '近 10 日陰陽燭 vs 20 SMA & 訊號最低價', color: '#cbd5e1', font: { size: 11 } } },
             scales: {
               x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } },
               y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } }
