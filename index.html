@@ -6,6 +6,7 @@
   <title>港股通 DMI 轉升／轉跌勢 Dashboard（HK-DMI v3.2）</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://s3.tradingview.com/tv.js"></script>
   <style>
     body {
       background-color: #0b1120;
@@ -171,7 +172,7 @@
     <!-- ==================== 互動視覺化圖表區 ==================== -->
     <section id="chartsSection" class="space-y-4">
 
-      <!-- 個股走勢圖面板（主圖：價格／高低影線／20 SMA／訊號標籤；副圖：DMI +DI / -DI / ADX） -->
+      <!-- 個股走勢圖面板（支援 10 日雙窗格走勢 + TradingView Chart Widget + 複製 Pine Script） -->
       <div class="card-panel rounded-xl p-4 space-y-3">
         <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div class="flex flex-wrap items-center gap-2.5">
@@ -191,14 +192,13 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2 text-xs">
-            <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700">
-              <input id="showHighLowBand" type="checkbox" checked onchange="renderSingleStockChart()" class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
-              <span>顯示高低影線區間</span>
-            </label>
-            <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700">
-              <input id="showSignalTags" type="checkbox" checked onchange="renderSingleStockChart()" class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
-              <span>標記轉升／轉跌標籤</span>
-            </label>
+            <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700">
+              <button id="btnView10d" onclick="switchChartEngine('10d')" class="px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer">10日雙窗格</button>
+              <button id="btnViewTv" onclick="switchChartEngine('tv')" class="px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer">TradingView K 線</button>
+            </div>
+            <button onclick="copyPineScript()" id="btnCopyPine" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-medium transition cursor-pointer">
+              複製 Pine Script
+            </button>
           </div>
         </div>
 
@@ -238,18 +238,35 @@
           </div>
         </div>
 
-        <!-- 主圖：價格走勢 + 20 SMA + 轉升/轉跌標籤 -->
-        <div class="relative h-72 w-full bg-slate-950/70 rounded-t-lg p-3 border border-slate-800/90 border-b-0">
-          <canvas id="singlePriceChart"></canvas>
+        <!-- 模式 A：10 日雙窗格走勢圖 -->
+        <div id="view10dContainer" class="space-y-2">
+          <div class="flex flex-wrap items-center justify-end gap-3 text-xs">
+            <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700">
+              <input id="showHighLowBand" type="checkbox" checked onchange="renderSingleStockChart()" class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
+              <span>顯示高低影線區間</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700">
+              <input id="showSignalTags" type="checkbox" checked onchange="renderSingleStockChart()" class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
+              <span>標記轉升／轉跌標籤</span>
+            </label>
+          </div>
+          <div class="relative h-72 w-full bg-slate-950/70 rounded-t-lg p-3 border border-slate-800/90 border-b-0">
+            <canvas id="singlePriceChart"></canvas>
+          </div>
+          <div class="relative h-40 w-full bg-slate-950/70 rounded-b-lg p-3 border border-slate-800/90">
+            <canvas id="singleDmiSubChart"></canvas>
+          </div>
+          <div id="singleStockHistoryStrip" class="overflow-x-auto"></div>
         </div>
 
-        <!-- 副圖：DMI (+DI / -DI / ADX) 走勢 -->
-        <div class="relative h-40 w-full bg-slate-950/70 rounded-b-lg p-3 border border-slate-800/90">
-          <canvas id="singleDmiSubChart"></canvas>
+        <!-- 模式 B：TradingView Chart Widget -->
+        <div id="viewTvContainer" class="hidden space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>目前 TradingView 標的：<strong id="tvSymbolLabel" class="text-sky-300 font-mono">HKEX:1177</strong>（支援縮放、指標與週期切換）</span>
+            <span>如需畫出「轉升／再轉升／轉跌勢」標籤，請按右上「複製 Pine Script」貼入 TradingView Pine 編輯器。</span>
+          </div>
+          <div id="tv_chart_container" class="w-full h-[520px] rounded-lg overflow-hidden border border-slate-800 bg-slate-950"></div>
         </div>
-
-        <!-- 近 10 日歷史明細條 -->
-        <div id="singleStockHistoryStrip" class="overflow-x-auto"></div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -371,7 +388,45 @@
   </div>
 
   <script>
-    // ==================== 全域狀態 ====================
+    const PINE_SCRIPT_V32 = `//@version=6
+indicator("HK-DMI Trend Signal v3.2", overlay=true)
+
+diLen = input.int(14, "DI Length", minval=1)
+adxSmooth = input.int(14, "ADX Smoothing", minval=1)
+smaLen = input.int(20, "20 SMA", minval=1)
+
+[plusDI, minusDI, adx] = ta.dmi(diLen, adxSmooth)
+sma20 = ta.sma(close, smaLen)
+
+crossUp = ta.crossover(plusDI, minusDI)
+nextDayBullCandle = crossUp[1] and (close > open)
+
+var bool inUptrend = false
+var float sigLow = na
+
+if nextDayBullCandle
+    if not inUptrend
+        inUptrend := true
+        sigLow := low
+        label.new(bar_index, low, "轉升", style=label.style_label_up, color=color.new(#059669, 0), textcolor=color.white, size=size.small)
+    else
+        sigLow := low
+        label.new(bar_index, low, "再轉升", style=label.style_label_up, color=color.new(#0d9488, 0), textcolor=color.white, size=size.small)
+else if inUptrend
+    bool breakSma = close < sma20
+    bool breakSigLow = not na(sigLow) and close < sigLow
+    if breakSma or breakSigLow
+        inUptrend := false
+        label.new(bar_index, high, "轉跌勢", style=label.style_label_down, color=color.new(#e11d48, 0), textcolor=color.white, size=size.small)
+else if not inUptrend and close > sma20 and close[1] <= sma20[1]
+    inUptrend := true
+    sigLow := low
+    label.new(bar_index, low, "恢復升勢", style=label.style_label_up, color=color.new(#0284c7, 0), textcolor=color.white, size=size.small)
+
+plot(sma20, "20 SMA", color=color.new(#38bdf8, 0), linewidth=2)
+plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=plot.style_linebr, linewidth=1)
+`;
+
     let rawStocks = [];
     let filteredStocks = [];
     let currentStatusFilter = 'ALL';
@@ -380,10 +435,10 @@
     let rowMiniCharts = {};
 
     let selectedStockCode = '';
+    let activeChartEngine = '10d';
     let singlePriceChartInstance = null;
     let singleDmiSubChartInstance = null;
 
-    // Chart.js 實例
     let statusDistChartInstance = null;
     let dmiQuadrantChartInstance = null;
     let adxBucketChartInstance = null;
@@ -392,49 +447,26 @@
     let distChartType = 'doughnut';
     let rankChartMode = 'pnl';
 
-    // ==================== 狀態與欄位正規化 ====================
     function normalizeStatus(rawStatus, item = {}) {
       const s = String(rawStatus ?? item.trend_status ?? item.state ?? '').trim().toUpperCase();
-
-      if (['TURN_UP', 'RE_TURN_UP', 'TODAY_UP', 'NEW_UP', 'TURNUP', '今日轉升勢', '轉升勢', '再轉升', '恢復升勢'].includes(s)) {
+      if (['TURN_UP', 'RE_TURN_UP', 'TODAY_UP', 'NEW_UP', 'TURNUP', '今日轉升勢', '轉升勢', '再轉升', '恢復升勢'].includes(s) || s.includes('TURN_UP') || s.includes('RE_TURN_UP') || s.includes('轉升')) {
         return 'TURN_UP';
       }
-      if (s.includes('TURN_UP') || s.includes('RE_TURN_UP') || s.includes('轉升')) {
-        return 'TURN_UP';
-      }
-
-      if (['TURN_DOWN', 'TODAY_DOWN', 'NEW_DOWN', 'TURNDOWN', '今日轉跌勢', '轉跌勢'].includes(s)) {
+      if (['TURN_DOWN', 'TODAY_DOWN', 'NEW_DOWN', 'TURNDOWN', '今日轉跌勢', '轉跌勢'].includes(s) || s.includes('TURN_DOWN') || s.includes('轉跌')) {
         return 'TURN_DOWN';
       }
-      if (s.includes('TURN_DOWN') || s.includes('轉跌')) {
-        return 'TURN_DOWN';
-      }
-
-      if (['UPTREND', 'IN_UPTREND', 'UP_TREND', 'HOLD_UP', 'UP', '升勢維持中', '維持升勢'].includes(s)) {
+      if (['UPTREND', 'IN_UPTREND', 'UP_TREND', 'HOLD_UP', 'UP', '升勢維持中', '維持升勢'].includes(s) || s.includes('UPTREND') || s.includes('升勢')) {
         return 'UPTREND';
       }
-      if (s.includes('UPTREND') || s.includes('升勢')) {
-        return 'UPTREND';
-      }
-
       return 'NEUTRAL';
     }
 
     function cleanReasonText(item) {
-      const candidates = [
-        item.reason,
-        item.trigger,
-        item.signal_reason,
-        item.exit_reason,
-        item.note,
-        item.description
-      ];
+      const candidates = [item.reason, item.trigger, item.signal_reason, item.exit_reason, item.note, item.description];
       for (const c of candidates) {
         if (c !== undefined && c !== null) {
           const txt = String(c).trim();
-          if (txt && txt !== '--' && txt !== 'null' && txt !== 'None') {
-            return txt;
-          }
+          if (txt && txt !== '--' && txt !== 'null' && txt !== 'None') return txt;
         }
       }
       const st = normalizeStatus(item.status, item);
@@ -462,14 +494,10 @@
         const sma20 = parseFloat(item.sma20 ?? item.sma_20 ?? item.ma20 ?? 0) || 0;
 
         const rawSigLow = item.sig_low ?? item.signal_low ?? item.stop_loss ?? item.low_ref;
-        const signalLow = rawSigLow !== null && rawSigLow !== undefined && rawSigLow !== ''
-          ? parseFloat(rawSigLow)
-          : null;
+        const signalLow = rawSigLow !== null && rawSigLow !== undefined && rawSigLow !== '' ? parseFloat(rawSigLow) : null;
 
         const rawUpPrice = item.up_price ?? item.buy_price ?? item.turn_up_close ?? item.entry_price;
-        const turnUpClose = rawUpPrice !== null && rawUpPrice !== undefined && rawUpPrice !== ''
-          ? parseFloat(rawUpPrice)
-          : null;
+        const turnUpClose = rawUpPrice !== null && rawUpPrice !== undefined && rawUpPrice !== '' ? parseFloat(rawUpPrice) : null;
 
         let pnlPct = item.pnl_pct !== null && item.pnl_pct !== undefined && item.pnl_pct !== ''
           ? parseFloat(item.pnl_pct)
@@ -515,7 +543,6 @@
       return { updatedAt, strategy, stocks: normalized };
     }
 
-    // ==================== 載入資料流程 ====================
     async function initDashboard() {
       try {
         const res = await fetch('./data.json?t=' + Date.now());
@@ -565,15 +592,83 @@
     function populateStockSelector() {
       const sel = document.getElementById('singleStockSelect');
       if (!sel) return;
-      sel.innerHTML = rawStocks
-        .map(s => `<option value="${s.code}">${s.code} ${s.name}</option>`)
-        .join('');
-      if (selectedStockCode) {
-        sel.value = selectedStockCode;
+      sel.innerHTML = rawStocks.map(s => `<option value="${s.code}">${s.code} ${s.name}</option>`).join('');
+      if (selectedStockCode) sel.value = selectedStockCode;
+    }
+
+    function toTvSymbol(stock) {
+      const num = parseInt(stock.code, 10);
+      return `HKEX:${isNaN(num) ? stock.code : num}`;
+    }
+
+    function switchChartEngine(engine) {
+      activeChartEngine = engine;
+      const btn10d = document.getElementById('btnView10d');
+      const btnTv = document.getElementById('btnViewTv');
+      const box10d = document.getElementById('view10dContainer');
+      const boxTv = document.getElementById('viewTvContainer');
+
+      if (engine === 'tv') {
+        btnTv.className = 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer';
+        btn10d.className = 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
+        box10d.classList.add('hidden');
+        boxTv.classList.remove('hidden');
+      } else {
+        btn10d.className = 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer';
+        btnTv.className = 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
+        boxTv.classList.add('hidden');
+        box10d.classList.remove('hidden');
+      }
+      renderSingleStockChart();
+    }
+
+    function renderTradingViewWidget(stock) {
+      const container = document.getElementById('tv_chart_container');
+      const labelEl = document.getElementById('tvSymbolLabel');
+      if (!container || typeof TradingView === 'undefined') return;
+
+      const tvSym = toTvSymbol(stock);
+      if (labelEl) labelEl.textContent = `${tvSym} (${stock.name})`;
+
+      container.innerHTML = '<div id="tv_widget_inner" class="w-full h-full"></div>';
+      new TradingView.widget({
+        autosize: true,
+        symbol: tvSym,
+        interval: "D",
+        timezone: "Asia/Hong_Kong",
+        theme: "dark",
+        style: "1",
+        locale: "zh_TW",
+        enable_publishing: false,
+        hide_top_toolbar: false,
+        allow_symbol_change: true,
+        studies: [
+          "MASimple@tv-basicstudies",
+          "DMI@tv-basicstudies"
+        ],
+        container_id: "tv_widget_inner"
+      });
+    }
+
+    async function copyPineScript() {
+      const btn = document.getElementById('btnCopyPine');
+      try {
+        await navigator.clipboard.writeText(PINE_SCRIPT_V32);
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = PINE_SCRIPT_V32;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      if (btn) {
+        const old = btn.textContent;
+        btn.textContent = '已複製 Pine Script';
+        setTimeout(() => { btn.textContent = old; }, 1600);
       }
     }
 
-    // ==================== 個股走勢圖（主圖價格＋訊號標籤 ＋ 副圖 DMI） ====================
     function selectSingleStock(code) {
       const found = rawStocks.find(s => s.code === code);
       if (!found) return;
@@ -594,20 +689,14 @@
              s.name.toLowerCase().includes(q) ||
              s.yf_code.toLowerCase().includes(q)
       );
-      if (found) {
-        selectSingleStock(found.code);
-      }
+      if (found) selectSingleStock(found.code);
     }
 
     function getSignalBadgeTag(status, rawStatus) {
       const st = normalizeStatus(status, { status: rawStatus });
       const rawUp = String(rawStatus || '').toUpperCase();
-      if (st === 'TURN_UP') {
-        return rawUp.includes('RE') || rawUp.includes('再') ? '再轉升' : '轉升';
-      }
-      if (st === 'TURN_DOWN') {
-        return '轉跌勢';
-      }
+      if (st === 'TURN_UP') return rawUp.includes('RE') || rawUp.includes('再') ? '再轉升' : '轉升';
+      if (st === 'TURN_DOWN') return '轉跌勢';
       return null;
     }
 
@@ -635,12 +724,16 @@
       document.getElementById('ssDi').textContent = `${stock.plus_di.toFixed(1)} / ${stock.minus_di.toFixed(1)}`;
       document.getElementById('ssAdx').textContent = stock.adx ? stock.adx.toFixed(1) : '--';
 
+      if (activeChartEngine === 'tv') {
+        renderTradingViewWidget(stock);
+        return;
+      }
+
       if (singlePriceChartInstance) singlePriceChartInstance.destroy();
       if (singleDmiSubChartInstance) singleDmiSubChartInstance.destroy();
 
       const showHighLow = document.getElementById('showHighLowBand')?.checked ?? true;
       const showTags = document.getElementById('showSignalTags')?.checked ?? true;
-
       const hist = Array.isArray(stock.history_10d) && stock.history_10d.length > 0 ? stock.history_10d : [];
 
       if (hist.length > 0) {
@@ -677,7 +770,6 @@
           });
         }
 
-        // 逐段著色收市價（日內上漲／高於前日為翠綠，下跌為玫瑰紅）
         datasets.push({
           label: '收市價 (Close)',
           data: closes,
@@ -694,11 +786,7 @@
             return val >= prev ? '#34d399' : '#fb7185';
           }),
           segment: {
-            borderColor: (ctx) => {
-              const y0 = ctx.p0.parsed.y;
-              const y1 = ctx.p1.parsed.y;
-              return y1 >= y0 ? '#34d399' : '#fb7185';
-            }
+            borderColor: (ctx) => (ctx.p1.parsed.y >= ctx.p0.parsed.y ? '#34d399' : '#fb7185')
           }
         });
 
@@ -724,7 +812,6 @@
           });
         }
 
-        // 轉升／轉跌標籤外掛（仿 TradingView 訊號標籤）
         const signalLabelsPlugin = {
           id: 'signalLabelsPlugin',
           afterDatasetsDraw(chart) {
@@ -734,8 +821,7 @@
               const tagText = getSignalBadgeTag(h.status, h.raw_status || h.status);
               if (!tagText) return;
               const px = x.getPixelForValue(idx);
-              const closeVal = parseFloat(h.close);
-              const py = y.getPixelForValue(closeVal);
+              const py = y.getPixelForValue(parseFloat(h.close));
               const isUp = tagText.includes('升');
               const yOffset = isUp ? py - 22 : py + 12;
 
@@ -744,11 +830,9 @@
               const padX = 5;
               const boxW = ctx.measureText(tagText).width + padX * 2;
               const boxH = 16;
-              const boxX = px - boxW / 2;
-
               ctx.fillStyle = isUp ? '#059669' : '#e11d48';
               ctx.beginPath();
-              ctx.roundRect(boxX, yOffset, boxW, boxH, 3);
+              ctx.roundRect(px - boxW / 2, yOffset, boxW, boxH, 3);
               ctx.fill();
 
               ctx.fillStyle = '#ffffff';
@@ -779,16 +863,11 @@
             },
             scales: {
               x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.28)' } },
-              y: {
-                position: 'right',
-                ticks: { color: '#cbd5e1', font: { size: 10 } },
-                grid: { color: 'rgba(51,65,85,0.35)' }
-              }
+              y: { position: 'right', ticks: { color: '#cbd5e1', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } }
             }
           }
         });
 
-        // 下方副圖：DMI (+DI / -DI / ADX)
         const plusDis = hist.map(h => h.plus_di !== undefined && h.plus_di !== null ? parseFloat(h.plus_di) : null);
         const minusDis = hist.map(h => h.minus_di !== undefined && h.minus_di !== null ? parseFloat(h.minus_di) : null);
         const adxs = hist.map(h => h.adx !== undefined && h.adx !== null ? parseFloat(h.adx) : null);
@@ -813,11 +892,7 @@
             },
             scales: {
               x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.25)' } },
-              y: {
-                position: 'right',
-                ticks: { color: '#94a3b8', font: { size: 10 } },
-                grid: { color: 'rgba(51,65,85,0.3)' }
-              }
+              y: { position: 'right', ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } }
             }
           }
         });
@@ -848,7 +923,6 @@
           `;
         }
       } else {
-        // 無 history_10d 時顯示關鍵價位對比
         const items = [
           { label: '轉升基準價', val: stock.turn_up_close, color: 'rgba(16, 185, 129, 0.85)' },
           { label: '訊號燭最低', val: stock.signal_low, color: 'rgba(244, 63, 94, 0.85)' },
@@ -861,22 +935,13 @@
           type: 'bar',
           data: {
             labels: items.map(i => i.label),
-            datasets: [{
-              label: '價位',
-              data: items.map(i => i.val),
-              backgroundColor: items.map(i => i.color),
-              borderRadius: 6,
-              barThickness: 24
-            }]
+            datasets: [{ label: '價位', data: items.map(i => i.val), backgroundColor: items.map(i => i.color), borderRadius: 6, barThickness: 24 }]
           },
           options: {
             indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,
-            plugins: {
-              legend: { display: false },
-              title: { display: true, text: `${stock.code} ${stock.name} — 關鍵價位風控基準`, color: '#e2e8f0', font: { size: 12 } }
-            },
+            plugins: { legend: { display: false }, title: { display: true, text: `${stock.code} ${stock.name} — 關鍵價位風控基準`, color: '#e2e8f0', font: { size: 12 } } },
             scales: {
               x: { min: Number(minVal.toFixed(2)), ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } },
               y: { ticks: { color: '#e2e8f0', font: { size: 11 } }, grid: { display: false } }
@@ -888,13 +953,7 @@
           type: 'bar',
           data: {
             labels: ['+DI', '-DI', 'ADX'],
-            datasets: [{
-              label: 'DMI 數值',
-              data: [stock.plus_di, stock.minus_di, stock.adx],
-              backgroundColor: ['#10b981', '#f43f5e', '#f59e0b'],
-              borderRadius: 4,
-              barThickness: 22
-            }]
+            datasets: [{ label: 'DMI 數值', data: [stock.plus_di, stock.minus_di, stock.adx], backgroundColor: ['#10b981', '#f43f5e', '#f59e0b'], borderRadius: 4, barThickness: 22 }]
           },
           options: {
             responsive: true,
@@ -911,31 +970,21 @@
       }
     }
 
-    // ==================== 更新 6 張狀態卡片 ====================
     function updateKpiCards() {
-      const cTurnUp = rawStocks.filter(s => s.status === 'TURN_UP').length;
-      const cTurnDown = rawStocks.filter(s => s.status === 'TURN_DOWN').length;
-      const cUptrend = rawStocks.filter(s => s.status === 'UPTREND').length;
-      const cNeutral = rawStocks.filter(s => s.status === 'NEUTRAL').length;
-      const cRecent10d = rawStocks.filter(s => s.has_recent_10d).length;
-
       document.getElementById('kpiAll').textContent = rawStocks.length;
-      document.getElementById('kpiTurnUp').textContent = cTurnUp;
-      document.getElementById('kpiTurnDown').textContent = cTurnDown;
-      document.getElementById('kpiUptrend').textContent = cUptrend;
-      document.getElementById('kpiNeutral').textContent = cNeutral;
-      document.getElementById('kpiRecent10d').textContent = cRecent10d;
+      document.getElementById('kpiTurnUp').textContent = rawStocks.filter(s => s.status === 'TURN_UP').length;
+      document.getElementById('kpiTurnDown').textContent = rawStocks.filter(s => s.status === 'TURN_DOWN').length;
+      document.getElementById('kpiUptrend').textContent = rawStocks.filter(s => s.status === 'UPTREND').length;
+      document.getElementById('kpiNeutral').textContent = rawStocks.filter(s => s.status === 'NEUTRAL').length;
+      document.getElementById('kpiRecent10d').textContent = rawStocks.filter(s => s.has_recent_10d).length;
     }
 
-    // ==================== 篩選與排序 ====================
     function setStatusFilter(status) {
       currentStatusFilter = status;
       document.querySelectorAll('.tab-btn').forEach(btn => {
-        if (btn.dataset.status === status) {
-          btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white transition cursor-pointer';
-        } else {
-          btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer';
-        }
+        btn.className = btn.dataset.status === status
+          ? 'tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white transition cursor-pointer'
+          : 'tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer';
       });
       applyFilters();
     }
@@ -951,15 +1000,10 @@
         } else if (currentStatusFilter !== 'ALL') {
           if (s.status !== currentStatusFilter) return false;
         }
-
         if (aboveSmaOnly && !(s.sma20 > 0 && s.close >= s.sma20)) return false;
         if (adx20Only && !(s.adx >= 20)) return false;
-
         if (keyword) {
-          const matchCode = s.code.toLowerCase().includes(keyword);
-          const matchName = s.name.toLowerCase().includes(keyword);
-          const matchYf = s.yf_code.toLowerCase().includes(keyword);
-          if (!matchCode && !matchName && !matchYf) return false;
+          if (!s.code.toLowerCase().includes(keyword) && !s.name.toLowerCase().includes(keyword) && !s.yf_code.toLowerCase().includes(keyword)) return false;
         }
         return true;
       });
@@ -985,8 +1029,7 @@
       const { key, dir } = sortConfig;
       const mult = dir === 'asc' ? 1 : -1;
       filteredStocks.sort((a, b) => {
-        let va = a[key];
-        let vb = b[key];
+        let va = a[key], vb = b[key];
         if (va === null || va === undefined) return 1;
         if (vb === null || vb === undefined) return -1;
         if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * mult;
@@ -994,7 +1037,6 @@
       });
     }
 
-    // ==================== 渲染表格與單股展開診斷圖 ====================
     function getStatusBadgeHtml(status, rawStatus) {
       const map = {
         TURN_UP: { text: rawStatus && rawStatus !== 'TURN_UP' ? rawStatus : '今日轉升勢', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
@@ -1015,8 +1057,7 @@
       if (val === null || val === undefined || isNaN(val)) return '<span class="text-slate-600">--</span>';
       const n = Number(val);
       const cls = n > 0 ? 'text-emerald-400' : n < 0 ? 'text-rose-400' : 'text-slate-300';
-      const prefix = n > 0 ? '+' : '';
-      return `<span class="font-mono font-medium ${cls}">${prefix}${n.toFixed(2)}%</span>`;
+      return `<span class="font-mono font-medium ${cls}">${n > 0 ? '+' : ''}${n.toFixed(2)}%</span>`;
     }
 
     function renderTable() {
@@ -1038,9 +1079,7 @@
         html += `
           <tr id="row-${s.code}" class="hover:bg-slate-800/60 transition">
             <td class="py-2.5 px-2.5 text-center">
-              <button onclick="toggleRowExpand('${s.code}')" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-xs cursor-pointer">
-                ${isExpanded ? '▾' : '▸'}
-              </button>
+              <button onclick="toggleRowExpand('${s.code}')" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-xs cursor-pointer">${isExpanded ? '▾' : '▸'}</button>
             </td>
             <td class="py-2.5 px-3 font-mono font-semibold text-indigo-300 cursor-pointer hover:underline" onclick="focusAndExpandStock('${s.code}')">${s.code}</td>
             <td class="py-2.5 px-3 font-medium text-white whitespace-nowrap cursor-pointer hover:text-sky-300" onclick="focusAndExpandStock('${s.code}')">${s.name}</td>
@@ -1101,18 +1140,13 @@
       tbody.innerHTML = html;
 
       filteredStocks.forEach(s => {
-        if (expandedCodes.has(s.code)) {
-          renderRowDetailChart(s);
-        }
+        if (expandedCodes.has(s.code)) renderRowDetailChart(s);
       });
     }
 
     function toggleRowExpand(code) {
-      if (expandedCodes.has(code)) {
-        expandedCodes.delete(code);
-      } else {
-        expandedCodes.add(code);
-      }
+      if (expandedCodes.has(code)) expandedCodes.delete(code);
+      else expandedCodes.add(code);
       renderTable();
     }
 
@@ -1139,10 +1173,7 @@
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: {
-              legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 12 } },
-              title: { display: true, text: '近 10 日收市價 vs 20 SMA & 訊號最低價', color: '#cbd5e1', font: { size: 11 } }
-            },
+            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 12 } }, title: { display: true, text: '近 10 日收市價 vs 20 SMA & 訊號最低價', color: '#cbd5e1', font: { size: 11 } } },
             scales: {
               x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } },
               y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } }
@@ -1164,24 +1195,12 @@
 
       rowMiniCharts[stock.code] = new Chart(ctx, {
         type: 'bar',
-        data: {
-          labels: items.map(i => i.label),
-          datasets: [{
-            label: '價位 (HKD)',
-            data: vals,
-            backgroundColor: items.map(i => i.color),
-            borderRadius: 6,
-            barThickness: 20
-          }]
-        },
+        data: { labels: items.map(i => i.label), datasets: [{ label: '價位 (HKD)', data: vals, backgroundColor: items.map(i => i.color), borderRadius: 6, barThickness: 20 }] },
         options: {
           indexAxis: 'y',
           responsive: true,
           maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false },
-            title: { display: true, text: '關鍵價位風控基準對比', color: '#cbd5e1', font: { size: 11 } }
-          },
+          plugins: { legend: { display: false }, title: { display: true, text: '關鍵價位風控基準對比', color: '#cbd5e1', font: { size: 11 } } },
           scales: {
             x: { min: Number(minVal.toFixed(2)), ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } },
             y: { ticks: { color: '#e2e8f0', font: { size: 11 } }, grid: { display: false } }
@@ -1190,7 +1209,6 @@
       });
     }
 
-    // ==================== 互動總覽圖表 ====================
     function toggleChartsPanel() {
       const sec = document.getElementById('chartsSection');
       const btn = document.getElementById('toggleChartBtn');
@@ -1200,23 +1218,15 @@
 
     function switchDistChartType(type) {
       distChartType = type;
-      document.getElementById('btnDistDoughnut').className = type === 'doughnut'
-        ? 'px-2 py-1 rounded bg-indigo-600 text-white cursor-pointer'
-        : 'px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer';
-      document.getElementById('btnDistBar').className = type === 'bar'
-        ? 'px-2 py-1 rounded bg-indigo-600 text-white cursor-pointer'
-        : 'px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer';
+      document.getElementById('btnDistDoughnut').className = type === 'doughnut' ? 'px-2 py-1 rounded bg-indigo-600 text-white cursor-pointer' : 'px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer';
+      document.getElementById('btnDistBar').className = type === 'bar' ? 'px-2 py-1 rounded bg-indigo-600 text-white cursor-pointer' : 'px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer';
       renderStatusDistChart();
     }
 
     function switchRankMode(mode) {
       rankChartMode = mode;
-      document.getElementById('btnRankPnl').className = mode === 'pnl'
-        ? 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer'
-        : 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
-      document.getElementById('btnRankDaily').className = mode === 'daily'
-        ? 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer'
-        : 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
+      document.getElementById('btnRankPnl').className = mode === 'pnl' ? 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer' : 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
+      document.getElementById('btnRankDaily').className = mode === 'daily' ? 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer' : 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
       renderRankingChart();
     }
 
@@ -1236,34 +1246,15 @@
       const statusKeys = ['TURN_UP', 'UPTREND', 'TURN_DOWN', 'NEUTRAL'];
       const labels = ['今日轉升勢', '升勢維持中', '今日轉跌勢', '中性／觀望'];
       const counts = statusKeys.map(k => rawStocks.filter(s => s.status === k).length);
-      const colors = ['#10b981', '#0ea5e9', '#f43f5e', '#64748b'];
 
       statusDistChartInstance = new Chart(ctx, {
         type: distChartType,
-        data: {
-          labels,
-          datasets: [{
-            data: counts,
-            backgroundColor: colors,
-            borderColor: '#0f172a',
-            borderWidth: 2
-          }]
-        },
+        data: { labels, datasets: [{ data: counts, backgroundColor: ['#10b981', '#0ea5e9', '#f43f5e', '#64748b'], borderColor: '#0f172a', borderWidth: 2 }] },
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          onClick: (_, elements) => {
-            if (elements.length > 0) {
-              setStatusFilter(statusKeys[elements[0].index]);
-            }
-          },
-          plugins: {
-            legend: {
-              display: distChartType === 'doughnut',
-              position: 'right',
-              labels: { color: '#cbd5e1', font: { size: 11 }, boxWidth: 12 }
-            }
-          },
+          onClick: (_, elements) => { if (elements.length > 0) setStatusFilter(statusKeys[elements[0].index]); },
+          plugins: { legend: { display: distChartType === 'doughnut', position: 'right', labels: { color: '#cbd5e1', font: { size: 11 }, boxWidth: 12 } } },
           scales: distChartType === 'bar' ? {
             x: { ticks: { color: '#cbd5e1', font: { size: 11 } }, grid: { display: false } },
             y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.4)' } }
@@ -1285,19 +1276,13 @@
       };
 
       filteredStocks.slice(0, 200).forEach(s => {
-        const target = groups[s.status] || groups.NEUTRAL;
-        target.data.push({
-          x: s.minus_di,
-          y: s.plus_di,
-          r: Math.max(3.5, Math.min(15, (s.adx || 15) / 3.2)),
-          stock: s
-        });
+        (groups[s.status] || groups.NEUTRAL).data.push({ x: s.minus_di, y: s.plus_di, r: Math.max(3.5, Math.min(15, (s.adx || 15) / 3.2)), stock: s });
       });
 
       const diagLinePlugin = {
         id: 'diagLine',
         beforeDatasetsDraw(chart) {
-          const { ctx, chartArea: { left, right, top, bottom }, scales: { x, y } } = chart;
+          const { ctx, scales: { x, y } } = chart;
           ctx.save();
           ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
           ctx.setLineDash([5, 5]);
@@ -1314,13 +1299,7 @@
 
       dmiQuadrantChartInstance = new Chart(ctx, {
         type: 'bubble',
-        data: {
-          datasets: Object.values(groups).map(g => ({
-            label: g.label,
-            data: g.data,
-            backgroundColor: g.color
-          }))
-        },
+        data: { datasets: Object.values(groups).map(g => ({ label: g.label, data: g.data, backgroundColor: g.color })) },
         plugins: [diagLinePlugin],
         options: {
           responsive: true,
@@ -1334,14 +1313,7 @@
           },
           plugins: {
             legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 10 } },
-            tooltip: {
-              callbacks: {
-                label: (context) => {
-                  const s = context.raw.stock;
-                  return `${s.code} ${s.name} | +DI: ${s.plus_di} / -DI: ${s.minus_di} | ADX: ${s.adx}`;
-                }
-              }
-            }
+            tooltip: { callbacks: { label: (context) => { const s = context.raw.stock; return `${s.code} ${s.name} | +DI: ${s.plus_di} / -DI: ${s.minus_di} | ADX: ${s.adx}`; } } }
           },
           scales: {
             x: { title: { display: true, text: '-DI（空方動能）', color: '#94a3b8', font: { size: 10 } }, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } },
@@ -1357,14 +1329,7 @@
       if (adxBucketChartInstance) adxBucketChartInstance.destroy();
 
       const buckets = ['<15 盤整', '15-20 萌芽', '20-25 確認', '25-35 強勢', '≥35 極強'];
-      const getBucketIdx = (adx) => {
-        if (adx < 15) return 0;
-        if (adx < 20) return 1;
-        if (adx < 25) return 2;
-        if (adx < 35) return 3;
-        return 4;
-      };
-
+      const getBucketIdx = (adx) => adx < 15 ? 0 : adx < 20 ? 1 : adx < 25 ? 2 : adx < 35 ? 3 : 4;
       const series = [
         { key: 'TURN_UP', label: '今日轉升', color: '#10b981', counts: [0, 0, 0, 0, 0] },
         { key: 'UPTREND', label: '升勢維持', color: '#0ea5e9', counts: [0, 0, 0, 0, 0] },
@@ -1373,28 +1338,16 @@
       ];
 
       filteredStocks.forEach(s => {
-        const bIdx = getBucketIdx(s.adx || 0);
-        const target = series.find(sr => sr.key === s.status) || series[3];
-        target.counts[bIdx]++;
+        (series.find(sr => sr.key === s.status) || series[3]).counts[getBucketIdx(s.adx || 0)]++;
       });
 
       adxBucketChartInstance = new Chart(ctx, {
         type: 'bar',
-        data: {
-          labels: buckets,
-          datasets: series.map(sr => ({
-            label: sr.label,
-            data: sr.counts,
-            backgroundColor: sr.color,
-            borderRadius: 3
-          }))
-        },
+        data: { labels: buckets, datasets: series.map(sr => ({ label: sr.label, data: sr.counts, backgroundColor: sr.color, borderRadius: 3 })) },
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: {
-            legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 10 } }
-          },
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 10 } } },
           scales: {
             x: { stacked: true, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
             y: { stacked: true, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } }
@@ -1410,22 +1363,18 @@
 
       const titleEl = document.getElementById('rankingChartTitle');
       const subEl = document.getElementById('rankingChartSubtitle');
-
       let items = [];
+
       if (rankChartMode === 'pnl') {
         titleEl.textContent = '升勢標的累計盈虧% 排行榜（Top 15）';
         subEl.textContent = '統計「今日轉升勢」及「升勢維持中」且具轉升基準價之標的；點擊長條定位股票';
-        items = filteredStocks
-          .filter(s => (s.status === 'TURN_UP' || s.status === 'UPTREND') && s.pnl_pct !== null)
-          .sort((a, b) => b.pnl_pct - a.pnl_pct)
-          .slice(0, 15)
+        items = filteredStocks.filter(s => (s.status === 'TURN_UP' || s.status === 'UPTREND') && s.pnl_pct !== null)
+          .sort((a, b) => b.pnl_pct - a.pnl_pct).slice(0, 15)
           .map(s => ({ code: s.code, label: `${s.code} ${s.name}`, val: Number(s.pnl_pct.toFixed(2)) }));
       } else {
         titleEl.textContent = '目前篩選標的單日升跌% 波幅焦點（Top 15 絕對波幅）';
         subEl.textContent = '按單日升跌幅度排序；點擊長條可展開該股技術診斷';
-        items = [...filteredStocks]
-          .sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))
-          .slice(0, 15)
+        items = [...filteredStocks].sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct)).slice(0, 15)
           .sort((a, b) => b.change_pct - a.change_pct)
           .map(s => ({ code: s.code, label: `${s.code} ${s.name}`, val: Number(s.change_pct.toFixed(2)) }));
       }
@@ -1450,14 +1399,7 @@
               if (target) focusAndExpandStock(target.code);
             }
           },
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              callbacks: {
-                label: (c) => ` ${c.raw >= 0 ? '+' : ''}${c.raw}%`
-              }
-            }
-          },
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${c.raw >= 0 ? '+' : ''}${c.raw}%` } } },
           scales: {
             x: { ticks: { color: '#cbd5e1', font: { size: 10 } }, grid: { display: false } },
             y: { ticks: { color: '#94a3b8', font: { size: 10 }, callback: v => v + '%' }, grid: { color: 'rgba(51,65,85,0.35)' } }
@@ -1478,7 +1420,6 @@
       }
     }
 
-    // ==================== Modal 與 CSV 匯出 ====================
     function openJsonModal() {
       const m = document.getElementById('jsonModal');
       m.classList.remove('hidden');
@@ -1495,9 +1436,7 @@
       const file = e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = (ev) => {
-        document.getElementById('jsonTextInput').value = ev.target.result;
-      };
+      reader.onload = (ev) => { document.getElementById('jsonTextInput').value = ev.target.result; };
       reader.readAsText(file, 'utf-8');
     }
 
@@ -1518,22 +1457,9 @@
       const statusTextMap = { TURN_UP: '今日轉升勢', TURN_DOWN: '今日轉跌勢', UPTREND: '升勢維持中', NEUTRAL: '中性／觀望' };
 
       const rows = filteredStocks.map(s => [
-        s.code,
-        s.name,
-        statusTextMap[s.status] || s.status,
-        s.reason,
-        s.close,
-        s.change_pct,
-        s.sma20,
-        s.signal_low ?? '',
-        s.plus_di,
-        s.minus_di,
-        s.adx,
-        s.turn_up_date,
-        s.turn_down_date,
-        s.turn_up_close ?? '',
-        s.pnl_pct !== null ? s.pnl_pct.toFixed(2) : '',
-        s.recent_10d
+        s.code, s.name, statusTextMap[s.status] || s.status, s.reason, s.close, s.change_pct,
+        s.sma20, s.signal_low ?? '', s.plus_di, s.minus_di, s.adx, s.turn_up_date,
+        s.turn_down_date, s.turn_up_close ?? '', s.pnl_pct !== null ? s.pnl_pct.toFixed(2) : '', s.recent_10d
       ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
 
       const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
