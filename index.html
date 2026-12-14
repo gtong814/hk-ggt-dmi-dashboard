@@ -170,6 +170,76 @@
 
     <!-- ==================== 互動視覺化圖表區 ==================== -->
     <section id="chartsSection" class="space-y-4">
+
+      <!-- 獨立個股走勢圖面板 -->
+      <div class="card-panel rounded-xl p-4 space-y-3">
+        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h2 class="text-sm font-bold text-white">個股走勢圖</h2>
+            <select id="singleStockSelect" onchange="selectSingleStock(this.value)" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-500 min-w-[210px]">
+              <option value="">選擇股票...</option>
+            </select>
+            <input
+              id="singleStockQuickInput"
+              type="text"
+              onkeydown="handleQuickStockEnter(event)"
+              placeholder="輸入代號後按 Enter (如 00700)"
+              class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-48"
+            />
+            <span id="singleStockStatusBadge"></span>
+          </div>
+
+          <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700 text-xs self-start xl:self-auto">
+            <button id="btnSinglePrice" onclick="switchSingleChartMode('price')" class="px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer">價位 & 20 SMA</button>
+            <button id="btnSingleRange" onclick="switchSingleChartMode('range')" class="px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer">高低區間</button>
+            <button id="btnSingleDmi" onclick="switchSingleChartMode('dmi')" class="px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer">DMI (+DI/-DI/ADX)</button>
+          </div>
+        </div>
+
+        <!-- 個股關鍵數據列 -->
+        <div id="singleStockMeta" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-slate-400 text-[11px]">最新收市</div>
+            <div id="ssClose" class="font-mono font-bold text-white text-sm mt-0.5">--</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-slate-400 text-[11px]">單日升跌</div>
+            <div id="ssChg" class="font-mono font-bold text-sm mt-0.5">--</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-slate-400 text-[11px]">20 SMA</div>
+            <div id="ssSma20" class="font-mono font-bold text-amber-300 text-sm mt-0.5">--</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-slate-400 text-[11px]">訊號燭最低</div>
+            <div id="ssSigLow" class="font-mono font-bold text-rose-300 text-sm mt-0.5">--</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-slate-400 text-[11px]">轉升基準價</div>
+            <div id="ssUpPrice" class="font-mono font-bold text-indigo-300 text-sm mt-0.5">--</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-slate-400 text-[11px]">累計盈虧</div>
+            <div id="ssPnl" class="font-mono font-bold text-sm mt-0.5">--</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-slate-400 text-[11px]">+DI / -DI</div>
+            <div id="ssDi" class="font-mono font-bold text-sky-300 text-sm mt-0.5">--</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-slate-400 text-[11px]">ADX</div>
+            <div id="ssAdx" class="font-mono font-bold text-white text-sm mt-0.5">--</div>
+          </div>
+        </div>
+
+        <div class="relative h-72 w-full bg-slate-950/60 rounded-lg p-3 border border-slate-800/80">
+          <canvas id="singleStockChart"></canvas>
+        </div>
+
+        <!-- 近 10 日歷史明細小條 -->
+        <div id="singleStockHistoryStrip" class="overflow-x-auto"></div>
+      </div>
+
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
 
         <!-- 圖表 1：市場趨勢狀態分佈圖 -->
@@ -297,6 +367,10 @@
     let expandedCodes = new Set();
     let rowMiniCharts = {};
 
+    let selectedStockCode = '';
+    let singleChartMode = 'price';
+    let singleStockChartInstance = null;
+
     // Chart.js 實例
     let statusDistChartInstance = null;
     let dmiQuadrantChartInstance = null;
@@ -306,11 +380,10 @@
     let distChartType = 'doughnut';
     let rankChartMode = 'pnl';
 
-    // ==================== 狀態與欄位正規化（精準對齊您的 data.json） ====================
+    // ==================== 狀態與欄位正規化 ====================
     function normalizeStatus(rawStatus, item = {}) {
       const s = String(rawStatus ?? item.trend_status ?? item.state ?? '').trim().toUpperCase();
 
-      // 明確的轉升 / 再轉升狀態
       if (['TURN_UP', 'RE_TURN_UP', 'TODAY_UP', 'NEW_UP', 'TURNUP', '今日轉升勢', '轉升勢', '再轉升', '恢復升勢'].includes(s)) {
         return 'TURN_UP';
       }
@@ -318,7 +391,6 @@
         return 'TURN_UP';
       }
 
-      // 明確的轉跌勢狀態
       if (['TURN_DOWN', 'TODAY_DOWN', 'NEW_DOWN', 'TURNDOWN', '今日轉跌勢', '轉跌勢'].includes(s)) {
         return 'TURN_DOWN';
       }
@@ -326,7 +398,6 @@
         return 'TURN_DOWN';
       }
 
-      // 明確的升勢維持中狀態
       if (['UPTREND', 'IN_UPTREND', 'UP_TREND', 'HOLD_UP', 'UP', '升勢維持中', '維持升勢'].includes(s)) {
         return 'UPTREND';
       }
@@ -392,7 +463,6 @@
           ? parseFloat(item.pnl_pct)
           : (turnUpClose && close ? ((close - turnUpClose) / turnUpClose) * 100 : null);
 
-        // 處理 recent_10d_signals（可能是字串或陣列）
         let recent10d = '-';
         if (Array.isArray(item.recent_10d_signals)) {
           recent10d = item.recent_10d_signals.length > 0 ? item.recent_10d_signals.join(', ') : '-';
@@ -402,7 +472,6 @@
         }
         const hasRecent10d = Boolean(item.has_recent_10d) || (recent10d !== '-' && recent10d !== '無' && recent10d !== 'null');
 
-        // 處理 history_10d
         const histArray = Array.isArray(item.history_10d)
           ? item.history_10d
           : (Array.isArray(item.history) ? item.history : null);
@@ -471,8 +540,247 @@
       badge.textContent = badgeText;
       badge.className = `px-2.5 py-0.5 text-xs font-medium rounded-full border ${badgeClass}`;
 
+      populateStockSelector();
+      if (rawStocks.length > 0) {
+        const preferred = rawStocks.find(s => s.code === '00700') || rawStocks[0];
+        selectedStockCode = preferred.code;
+      }
+
       updateKpiCards();
       applyFilters();
+    }
+
+    function populateStockSelector() {
+      const sel = document.getElementById('singleStockSelect');
+      if (!sel) return;
+      sel.innerHTML = rawStocks
+        .map(s => `<option value="${s.code}">${s.code} ${s.name}</option>`)
+        .join('');
+      if (selectedStockCode) {
+        sel.value = selectedStockCode;
+      }
+    }
+
+    // ==================== 獨立個股走勢圖邏輯 ====================
+    function selectSingleStock(code) {
+      const found = rawStocks.find(s => s.code === code);
+      if (!found) return;
+      selectedStockCode = found.code;
+      const sel = document.getElementById('singleStockSelect');
+      if (sel) sel.value = found.code;
+      renderSingleStockChart();
+    }
+
+    function handleQuickStockEnter(e) {
+      if (e.key !== 'Enter') return;
+      const q = e.target.value.trim().toLowerCase();
+      if (!q) return;
+      const padded = /^\d+$/.test(q) ? q.padStart(5, '0') : q;
+      const found = rawStocks.find(
+        s => s.code.toLowerCase() === padded ||
+             s.code.toLowerCase().includes(q) ||
+             s.name.toLowerCase().includes(q) ||
+             s.yf_code.toLowerCase().includes(q)
+      );
+      if (found) {
+        selectSingleStock(found.code);
+      }
+    }
+
+    function switchSingleChartMode(mode) {
+      singleChartMode = mode;
+      const modes = ['price', 'range', 'dmi'];
+      const btnMap = {
+        price: document.getElementById('btnSinglePrice'),
+        range: document.getElementById('btnSingleRange'),
+        dmi: document.getElementById('btnSingleDmi')
+      };
+      modes.forEach(m => {
+        const btn = btnMap[m];
+        if (!btn) return;
+        btn.className = m === mode
+          ? 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer'
+          : 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
+      });
+      renderSingleStockChart();
+    }
+
+    function renderSingleStockChart() {
+      const ctx = document.getElementById('singleStockChart');
+      const strip = document.getElementById('singleStockHistoryStrip');
+      if (!ctx) return;
+
+      const stock = rawStocks.find(s => s.code === selectedStockCode) || rawStocks[0];
+      if (!stock) {
+        if (singleStockChartInstance) singleStockChartInstance.destroy();
+        return;
+      }
+
+      document.getElementById('singleStockStatusBadge').innerHTML = getStatusBadgeHtml(stock.status, stock.rawStatus);
+      document.getElementById('ssClose').textContent = stock.close ? stock.close.toFixed(2) : '--';
+      document.getElementById('ssChg').innerHTML = fmtSignedPct(stock.change_pct);
+      document.getElementById('ssSma20').textContent = stock.sma20 ? stock.sma20.toFixed(3) : '--';
+      document.getElementById('ssSigLow').textContent = stock.signal_low !== null ? stock.signal_low.toFixed(2) : '--';
+      document.getElementById('ssUpPrice').textContent = stock.turn_up_close !== null ? stock.turn_up_close.toFixed(2) : '--';
+      document.getElementById('ssPnl').innerHTML = fmtSignedPct(stock.pnl_pct);
+      document.getElementById('ssDi').textContent = `${stock.plus_di.toFixed(1)} / ${stock.minus_di.toFixed(1)}`;
+      document.getElementById('ssAdx').textContent = stock.adx ? stock.adx.toFixed(1) : '--';
+
+      if (singleStockChartInstance) {
+        singleStockChartInstance.destroy();
+      }
+
+      const hist = Array.isArray(stock.history_10d) && stock.history_10d.length > 0 ? stock.history_10d : [];
+
+      if (hist.length > 0) {
+        const labels = hist.map(h => h.date || '');
+        const closes = hist.map(h => parseFloat(h.close));
+        const highs = hist.map(h => h.high !== undefined && h.high !== null ? parseFloat(h.high) : null);
+        const lows = hist.map(h => h.low !== undefined && h.low !== null ? parseFloat(h.low) : null);
+        const smas = hist.map(h => h.sma20 !== undefined && h.sma20 !== null ? parseFloat(h.sma20) : null);
+        const sigLows = hist.map(h => h.sig_low !== undefined && h.sig_low !== null ? parseFloat(h.sig_low) : null);
+        const plusDis = hist.map(h => h.plus_di !== undefined && h.plus_di !== null ? parseFloat(h.plus_di) : null);
+        const minusDis = hist.map(h => h.minus_di !== undefined && h.minus_di !== null ? parseFloat(h.minus_di) : null);
+        const adxs = hist.map(h => h.adx !== undefined && h.adx !== null ? parseFloat(h.adx) : null);
+
+        if (singleChartMode === 'dmi' && plusDis.some(v => v !== null)) {
+          singleStockChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                { label: '+DI', data: plusDis, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', tension: 0.25, pointRadius: 3 },
+                { label: '-DI', data: minusDis, borderColor: '#f43f5e', backgroundColor: 'rgba(244,63,94,0.1)', tension: 0.25, pointRadius: 3 },
+                { label: 'ADX', data: adxs, borderColor: '#38bdf8', borderDash: [4, 4], tension: 0.25, pointRadius: 3 }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { labels: { color: '#cbd5e1', font: { size: 11 } } },
+                title: { display: true, text: `${stock.code} ${stock.name} — 近 10 日 DMI 動能走勢`, color: '#e2e8f0', font: { size: 12 } }
+              },
+              scales: {
+                x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } },
+                y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } }
+              }
+            }
+          });
+        } else if (singleChartMode === 'range' && highs.some(v => v !== null)) {
+          singleStockChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                { label: '最高 (High)', data: highs, borderColor: '#34d399', borderDash: [3, 3], tension: 0.2, pointRadius: 2.5 },
+                { label: '收市 (Close)', data: closes, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.14)', tension: 0.25, fill: true, pointRadius: 3.5 },
+                { label: '最低 (Low)', data: lows, borderColor: '#fb7185', borderDash: [3, 3], tension: 0.2, pointRadius: 2.5 },
+                { label: '20 SMA', data: smas, borderColor: '#fbbf24', tension: 0.25, pointRadius: 2 }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { labels: { color: '#cbd5e1', font: { size: 11 } } },
+                title: { display: true, text: `${stock.code} ${stock.name} — 近 10 日高低區間與 20 SMA`, color: '#e2e8f0', font: { size: 12 } }
+              },
+              scales: {
+                x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } },
+                y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } }
+              }
+            }
+          });
+        } else {
+          singleStockChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                { label: '收市價 (Close)', data: closes, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.14)', tension: 0.25, fill: true, pointRadius: 3.5 },
+                { label: '20 SMA', data: smas, borderColor: '#fbbf24', borderDash: [5, 4], tension: 0.25, pointRadius: 2.5 },
+                { label: '訊號燭最低 (sig_low)', data: sigLows, borderColor: '#f43f5e', borderDash: [2, 3], tension: 0, pointRadius: 2.5 }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { labels: { color: '#cbd5e1', font: { size: 11 } } },
+                title: { display: true, text: `${stock.code} ${stock.name} — 近 10 日收市價 vs 20 SMA & 訊號最低`, color: '#e2e8f0', font: { size: 12 } }
+              },
+              scales: {
+                x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } },
+                y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } }
+              }
+            }
+          });
+        }
+
+        if (strip) {
+          strip.innerHTML = `
+            <div class="flex gap-2 min-w-max py-1">
+              ${hist.map(h => {
+                const stNorm = normalizeStatus(h.status, h);
+                const borderCls = stNorm === 'TURN_UP'
+                  ? 'border-emerald-500/60 bg-emerald-950/30'
+                  : stNorm === 'TURN_DOWN'
+                    ? 'border-rose-500/60 bg-rose-950/30'
+                    : stNorm === 'UPTREND'
+                      ? 'border-sky-500/40 bg-slate-900/80'
+                      : 'border-slate-800 bg-slate-900/70';
+                const chg = parseFloat(h.pct_change ?? 0);
+                const chgStr = isNaN(chg) ? '' : `<span class="${chg >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>`;
+                return `
+                  <div class="border ${borderCls} rounded-lg px-2.5 py-1.5 text-[11px] leading-snug">
+                    <div class="font-mono text-slate-300 font-semibold">${h.date || '--'} ${chgStr}</div>
+                    <div class="font-mono text-white">收 ${parseFloat(h.close).toFixed(2)} <span class="text-slate-400">| 20SMA ${h.sma20 ? parseFloat(h.sma20).toFixed(2) : '--'}</span></div>
+                    <div class="text-slate-400 truncate max-w-[165px]">${h.status || 'NEUTRAL'}${h.reason && h.reason !== '--' ? ' · ' + h.reason : ''}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }
+      } else {
+        // 無 history_10d 時顯示關鍵價位對比
+        const items = [
+          { label: '轉升基準價', val: stock.turn_up_close, color: 'rgba(129, 140, 248, 0.85)' },
+          { label: '訊號燭最低', val: stock.signal_low, color: 'rgba(251, 191, 36, 0.85)' },
+          { label: '20 SMA', val: stock.sma20, color: 'rgba(56, 189, 248, 0.85)' },
+          { label: '最新收市', val: stock.close, color: stock.close >= stock.sma20 ? 'rgba(52, 211, 153, 0.9)' : 'rgba(251, 113, 133, 0.9)' }
+        ].filter(i => i.val !== null && i.val > 0);
+
+        const minVal = items.length ? Math.min(...items.map(i => i.val)) * 0.97 : 0;
+        singleStockChartInstance = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: items.map(i => i.label),
+            datasets: [{
+              label: '價位',
+              data: items.map(i => i.val),
+              backgroundColor: items.map(i => i.color),
+              borderRadius: 6,
+              barThickness: 24
+            }]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              title: { display: true, text: `${stock.code} ${stock.name} — 關鍵價位風控基準`, color: '#e2e8f0', font: { size: 12 } }
+            },
+            scales: {
+              x: { min: Number(minVal.toFixed(2)), ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } },
+              y: { ticks: { color: '#e2e8f0', font: { size: 11 } }, grid: { display: false } }
+            }
+          }
+        });
+        if (strip) strip.innerHTML = '';
+      }
     }
 
     // ==================== 更新 6 張狀態卡片 ====================
@@ -606,8 +914,8 @@
                 ${isExpanded ? '▾' : '▸'}
               </button>
             </td>
-            <td class="py-2.5 px-3 font-mono font-semibold text-indigo-300">${s.code}</td>
-            <td class="py-2.5 px-3 font-medium text-white whitespace-nowrap">${s.name}</td>
+            <td class="py-2.5 px-3 font-mono font-semibold text-indigo-300 cursor-pointer hover:underline" onclick="focusAndExpandStock('${s.code}')">${s.code}</td>
+            <td class="py-2.5 px-3 font-medium text-white whitespace-nowrap cursor-pointer hover:text-sky-300" onclick="focusAndExpandStock('${s.code}')">${s.name}</td>
             <td class="py-2.5 px-3">${getStatusBadgeHtml(s.status, s.rawStatus)}</td>
             <td class="py-2.5 px-3 text-slate-300 max-w-xs truncate" title="${s.reason}">${s.reason}</td>
             <td class="py-2.5 px-3 text-right font-mono font-semibold ${closeColor}">${fmtNum(s.close)}</td>
@@ -684,7 +992,6 @@
       const ctx = document.getElementById(`miniChart-${stock.code}`);
       if (!ctx) return;
 
-      // 優先使用您的 history_10d 繪製 10 日走勢折線圖
       if (stock.history_10d && stock.history_10d.length > 1) {
         const labels = stock.history_10d.map(h => h.date || '');
         const closes = stock.history_10d.map(h => parseFloat(h.close));
@@ -717,7 +1024,6 @@
         return;
       }
 
-      // 後備：繪製關鍵價位風控對比圖
       const items = [
         { label: '轉升基準價 (up_price)', val: stock.turn_up_close, color: 'rgba(129, 140, 248, 0.85)' },
         { label: '訊號燭最低 (sig_low)', val: stock.signal_low, color: 'rgba(251, 191, 36, 0.85)' },
@@ -756,7 +1062,7 @@
       });
     }
 
-    // ==================== 4 大互動總覽圖表 ====================
+    // ==================== 互動總覽圖表 ====================
     function toggleChartsPanel() {
       const sec = document.getElementById('chartsSection');
       const btn = document.getElementById('toggleChartBtn');
@@ -787,6 +1093,7 @@
     }
 
     function renderAllCharts() {
+      renderSingleStockChart();
       renderStatusDistChart();
       renderDmiQuadrantChart();
       renderAdxBucketChart();
@@ -1032,6 +1339,7 @@
     }
 
     function focusAndExpandStock(code) {
+      selectSingleStock(code);
       expandedCodes.add(code);
       renderTable();
       const row = document.getElementById(`row-${code}`);
