@@ -6,7 +6,6 @@
   <title>港股通 DMI 轉升／轉跌勢 Dashboard（HK-DMI v3.2）</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://s3.tradingview.com/tv.js"></script>
   <style>
     body {
       background-color: #0b1120;
@@ -172,7 +171,7 @@
     <!-- ==================== 互動視覺化圖表區 ==================== -->
     <section id="chartsSection" class="space-y-4">
 
-      <!-- 個股走勢圖面板（主圖：綠升紅跌陰陽燭＋20 SMA＋訊號標籤；副圖：DMI +DI / -DI / ADX） -->
+      <!-- 個股走勢圖面板 -->
       <div class="card-panel rounded-xl p-4 space-y-3">
         <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div class="flex flex-wrap items-center gap-2.5">
@@ -192,10 +191,9 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2 text-xs">
-            <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700">
-              <button id="btnView10d" onclick="switchChartEngine('10d')" class="px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer">10日陰陽燭</button>
-              <button id="btnViewTv" onclick="switchChartEngine('tv')" class="px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer">TradingView K 線</button>
-            </div>
+            <button onclick="openCurrentInTradingView()" class="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 font-medium transition cursor-pointer">
+              在 TradingView 開啟 ↗
+            </button>
             <button onclick="copyPineScript()" id="btnCopyPine" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-medium transition cursor-pointer">
               複製 Pine Script
             </button>
@@ -238,7 +236,7 @@
           </div>
         </div>
 
-        <!-- 模式 A：10 日陰陽燭走勢圖 -->
+        <!-- 10 日陰陽燭走勢圖 -->
         <div id="view10dContainer" class="space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
@@ -259,15 +257,6 @@
             <canvas id="singleDmiSubChart"></canvas>
           </div>
           <div id="singleStockHistoryStrip" class="overflow-x-auto"></div>
-        </div>
-
-        <!-- 模式 B：TradingView Chart Widget -->
-        <div id="viewTvContainer" class="hidden space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-            <span>目前 TradingView 標的：<strong id="tvSymbolLabel" class="text-sky-300 font-mono">HKEX:1177</strong>（支援縮放、指標與週期切換）</span>
-            <span>如需畫出「轉升／再轉升／轉跌勢」標籤，請按右上「複製 Pine Script」貼入 TradingView Pine 編輯器。</span>
-          </div>
-          <div id="tv_chart_container" class="w-full h-[520px] rounded-lg overflow-hidden border border-slate-800 bg-slate-950"></div>
         </div>
       </div>
 
@@ -437,7 +426,6 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
     let rowMiniCharts = {};
 
     let selectedStockCode = '';
-    let activeChartEngine = '10d';
     let singlePriceChartInstance = null;
     let singleDmiSubChartInstance = null;
 
@@ -598,55 +586,12 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
       if (selectedStockCode) sel.value = selectedStockCode;
     }
 
-    function toTvSymbol(stock) {
+    function openCurrentInTradingView() {
+      const stock = rawStocks.find(s => s.code === selectedStockCode) || rawStocks[0];
+      if (!stock) return;
       const num = parseInt(stock.code, 10);
-      return `HKEX:${isNaN(num) ? stock.code : num}`;
-    }
-
-    function switchChartEngine(engine) {
-      activeChartEngine = engine;
-      const btn10d = document.getElementById('btnView10d');
-      const btnTv = document.getElementById('btnViewTv');
-      const box10d = document.getElementById('view10dContainer');
-      const boxTv = document.getElementById('viewTvContainer');
-
-      if (engine === 'tv') {
-        btnTv.className = 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer';
-        btn10d.className = 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
-        box10d.classList.add('hidden');
-        boxTv.classList.remove('hidden');
-      } else {
-        btn10d.className = 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer';
-        btnTv.className = 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
-        boxTv.classList.add('hidden');
-        box10d.classList.remove('hidden');
-      }
-      renderSingleStockChart();
-    }
-
-    function renderTradingViewWidget(stock) {
-      const container = document.getElementById('tv_chart_container');
-      const labelEl = document.getElementById('tvSymbolLabel');
-      if (!container || typeof TradingView === 'undefined') return;
-
-      const tvSym = toTvSymbol(stock);
-      if (labelEl) labelEl.textContent = `${tvSym} (${stock.name})`;
-
-      container.innerHTML = '<div id="tv_widget_inner" class="w-full h-full"></div>';
-      new TradingView.widget({
-        autosize: true,
-        symbol: tvSym,
-        interval: "D",
-        timezone: "Asia/Hong_Kong",
-        theme: "dark",
-        style: "1",
-        locale: "zh_TW",
-        enable_publishing: false,
-        hide_top_toolbar: false,
-        allow_symbol_change: true,
-        studies: ["MASimple@tv-basicstudies", "DMI@tv-basicstudies"],
-        container_id: "tv_widget_inner"
-      });
+      const tvSym = `HKEX-${isNaN(num) ? stock.code : num}`;
+      window.open(`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym)}`, '_blank', 'noopener,noreferrer');
     }
 
     async function copyPineScript() {
@@ -699,7 +644,6 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
       return null;
     }
 
-    // ==================== 陰陽燭繪製外掛（綠升紅跌 + 影線 + 訊號標籤） ====================
     function createCandlestickPlugin(hist, showTags) {
       return {
         id: 'hkCandlestickPlugin',
@@ -726,13 +670,11 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
             const pyHigh = y.getPixelForValue(highVal);
             const pyLow = y.getPixelForValue(lowVal);
 
-            // 陽燭（收 >= 開）：翠綠；陰燭（收 < 開）：玫瑰紅
             const isBull = closeVal >= openVal;
             const strokeCol = isBull ? '#10b981' : '#f43f5e';
             const fillCol = isBull ? 'rgba(16, 185, 129, 0.88)' : 'rgba(244, 63, 94, 0.88)';
 
             ctx.save();
-            // 1. 上下影線
             ctx.strokeStyle = strokeCol;
             ctx.lineWidth = 1.6;
             ctx.beginPath();
@@ -740,7 +682,6 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
             ctx.lineTo(px, pyLow);
             ctx.stroke();
 
-            // 2. 燭身矩形
             const topY = Math.min(pyOpen, pyClose);
             const rectH = Math.max(2, Math.abs(pyClose - pyOpen));
             ctx.fillStyle = fillCol;
@@ -749,7 +690,6 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
             ctx.lineWidth = 1.2;
             ctx.strokeRect(px - bodyW / 2, topY, bodyW, rectH);
 
-            // 3. 轉升／轉跌標籤
             if (showTags) {
               const tagText = getSignalBadgeTag(h.status, h.raw_status || h.status);
               if (tagText) {
@@ -801,11 +741,6 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
       document.getElementById('ssDi').textContent = `${stock.plus_di.toFixed(1)} / ${stock.minus_di.toFixed(1)}`;
       document.getElementById('ssAdx').textContent = stock.adx ? stock.adx.toFixed(1) : '--';
 
-      if (activeChartEngine === 'tv') {
-        renderTradingViewWidget(stock);
-        return;
-      }
-
       if (singlePriceChartInstance) singlePriceChartInstance.destroy();
       if (singleDmiSubChartInstance) singleDmiSubChartInstance.destroy();
 
@@ -817,7 +752,6 @@ plot(inUptrend ? sigLow : na, "Signal Low", color=color.new(#f43f5e, 0), style=p
         const smas = hist.map(h => h.sma20 !== undefined && h.sma20 !== null ? parseFloat(h.sma20) : null);
         const sigLows = hist.map(h => h.sig_low !== undefined && h.sig_low !== null ? parseFloat(h.sig_low) : null);
 
-        // 計算高低極值以撐開 Y 軸比例尺，讓陰陽燭更清晰
         const allPricePts = [];
         hist.forEach(h => {
           ['open', 'high', 'low', 'close', 'sma20', 'sig_low'].forEach(k => {
