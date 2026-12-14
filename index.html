@@ -4,821 +4,615 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>港股通 DMI 轉升／轉跌勢 Dashboard（HK-DMI v3.2）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
-    :root {
-      --bg: #070e22;
-      --card: #111c3a;
-      --card-2: #0c142c;
-      --card-hover: #192952;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --border: rgba(148, 163, 184, 0.16);
-      /* 綠升紅跌配色 */
-      --green: #22c55e;
-      --green-soft: rgba(34, 197, 94, 0.16);
-      --red: #ef4444;
-      --red-soft: rgba(239, 68, 68, 0.16);
-      --amber: #f59e0b;
-      --blue: #38bdf8;
-    }
-    * { box-sizing: border-box; }
     body {
-      margin: 0;
-      padding: 20px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang HK", "Microsoft JhengHei", sans-serif;
-      background: radial-gradient(circle at top right, #13234d 0%, var(--bg) 55%, #050a18 100%);
-      color: var(--text);
-      min-height: 100vh;
+      background-color: #0b1120;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", "PingFang HK", sans-serif;
     }
-    .container {
-      max-width: 1600px;
-      margin: 0 auto;
+    .card-panel {
+      background: linear-gradient(180deg, rgba(30, 41, 59, 0.85) 0%, rgba(15, 23, 42, 0.95) 100%);
+      border: 1px solid rgba(51, 65, 85, 0.8);
     }
-    .header-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      flex-wrap: wrap;
-      gap: 14px;
-      margin-bottom: 16px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px 20px;
+    .table-sticky th {
+      position: sticky;
+      top: 0;
+      background-color: #131c31;
+      z-index: 10;
     }
-    .title-row {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
     }
-    .header-bar h2 { margin: 0; font-size: 22px; }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
     }
-    .pill-sky {
-      background: rgba(56, 189, 248, 0.15);
-      color: var(--blue);
-      border: 1px solid rgba(56, 189, 248, 0.35);
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
     }
-    .pill-green {
-      background: var(--green-soft);
-      color: var(--green);
-      border: 1px solid rgba(34, 197, 94, 0.35);
-    }
-    .sub-desc {
-      font-size: 13px;
-      color: var(--muted);
-      margin-top: 6px;
-      line-height: 1.55;
-    }
-    .meta-group {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-    .meta-box {
-      background: var(--card-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 12px;
-      text-align: right;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .meta-box strong {
-      display: block;
-      font-size: 14px;
-      color: var(--text);
-      margin-top: 2px;
-    }
-
-    /* 統計卡片 */
-    .summary-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-    .stat-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-      cursor: pointer;
-      transition: 0.15s ease;
-    }
-    .stat-card:hover { background: var(--card-hover); }
-    .stat-card.active-card {
-      border-color: var(--blue);
-      box-shadow: 0 0 0 1px var(--blue);
-    }
-    .stat-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-    .stat-val { font-size: 24px; font-weight: 700; }
-    .stat-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
-
-    /* 篩選與工具列 */
-    .controls {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-bottom: 14px;
-      background: var(--card);
-      padding: 14px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-    }
-    .controls-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-    .controls-group {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    input[type="text"] {
-      background: var(--card-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 12px;
-      font-size: 13px;
-      min-width: 220px;
-    }
-    button {
-      background: var(--card-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 12px;
-      font-size: 13px;
-      cursor: pointer;
-      transition: 0.15s ease;
-    }
-    button:hover { background: var(--card-hover); }
-    button.active {
-      background: rgba(56, 189, 248, 0.18);
-      border-color: var(--blue);
-      color: #e0f2fe;
-      font-weight: 600;
-    }
-    button.export-btn {
-      background: var(--green-soft);
-      border-color: rgba(34, 197, 94, 0.45);
-      color: var(--green);
-      font-weight: 600;
-    }
-    label.checkbox-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--text);
-      cursor: pointer;
-      padding: 6px 10px;
-      background: var(--card-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-    }
-    .banner-bar {
-      background: var(--card-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 12px;
-      color: var(--muted);
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    /* 主表格 */
-    .table-wrap {
-      overflow-x: auto;
-      background: var(--card);
-      border-radius: 12px;
-      border: 1px solid var(--border);
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    th, td {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      white-space: nowrap;
-    }
-    th {
-      background: rgba(15, 23, 42, 0.75);
-      color: var(--muted);
-      user-select: none;
-    }
-    th.sortable { cursor: pointer; }
-    th.sortable:hover { color: var(--text); }
-    tr.stock-row { cursor: pointer; }
-    tr.stock-row:hover { background: var(--card-hover); }
-    .up { color: var(--green); font-weight: 600; }
-    .down { color: var(--red); font-weight: 600; }
-    .badge {
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      display: inline-block;
-    }
-    .b-buy { background: var(--green-soft); color: var(--green); border: 1px solid rgba(34, 197, 94, 0.35); }
-    .b-sell { background: var(--red-soft); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.35); }
-    .b-hold { background: rgba(34, 197, 94, 0.12); color: #86efac; border: 1px solid rgba(134, 239, 172, 0.25); }
-    .b-wait { background: rgba(245, 158, 11, 0.15); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.3); }
-
-    /* 逐日展開面板 */
-    .history-panel {
-      background: var(--card-2);
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border);
-    }
-    .history-title {
-      font-size: 13px;
-      color: var(--muted);
-      margin-bottom: 10px;
-    }
-    .history-table {
-      background: rgba(255, 255, 255, 0.02);
-      border-radius: 8px;
-    }
-    .history-table th, .history-table td {
-      padding: 6px 10px;
-      font-size: 12px;
-    }
-
-    /* 載入 JSON Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.72);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 50;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-      width: 100%;
-      max-width: 640px;
-    }
-    .modal-card textarea {
-      width: 100%;
-      height: 180px;
-      background: var(--card-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      font-family: monospace;
-      font-size: 12px;
-      margin-top: 10px;
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
     }
   </style>
 </head>
-<body>
-  <div class="container">
-    <div class="header-bar">
-      <div>
-        <div class="title-row">
-          <h2>港股通 DMI 轉升／轉跌勢 Dashboard</h2>
-          <span class="pill pill-sky">HK-DMI v3.2</span>
-          <span id="dataSourceBadge" class="pill pill-green">線上 data.json</span>
-        </div>
-        <div class="sub-desc">
-          <strong>轉升／再轉升</strong>：<span class="up">+DI 上穿 -DI 之後一日</span> 收市陽燭（升勢中亦會重觸發更新基準）或 <span class="up">重上 20 SMA</span> 恢復升勢 ｜
-          <strong>轉跌勢</strong>：<span class="down">收市跌穿 20 SMA</span> <strong>或</strong> <span class="down">收市跌穿轉升勢訊號最低價</span>
-        </div>
-      </div>
-      <div class="meta-group">
-        <div class="meta-box">
-          <span>最後更新</span>
-          <strong id="updatedAt">--</strong>
-        </div>
-        <div class="meta-box">
-          <span>已掃描標的</span>
-          <strong id="scannedCount" style="color:var(--blue);">0 隻</strong>
-        </div>
-        <button onclick="openJsonModal()">載入 data.json</button>
-        <button class="export-btn" onclick="exportFilteredCsv()">匯出 CSV</button>
-      </div>
-    </div>
+<body class="min-h-screen antialiased">
 
-    <!-- 頂部統計卡片 -->
-    <div class="summary-grid">
-      <div class="stat-card active-card" data-filter="ALL" onclick="setFilter('ALL')">
-        <div class="stat-label">全部股票</div>
-        <div class="stat-val" id="statAll">0</div>
-        <div class="stat-sub">4 種狀態總和</div>
-      </div>
-      <div class="stat-card" data-filter="UP_TODAY" onclick="setFilter('UP_TODAY')">
-        <div class="stat-label">今日轉升勢</div>
-        <div class="stat-val up" id="statUpToday">0</div>
-        <div class="stat-sub">含升勢中再交叉陽燭</div>
-      </div>
-      <div class="stat-card" data-filter="DOWN_TODAY" onclick="setFilter('DOWN_TODAY')">
-        <div class="stat-label">今日轉跌勢</div>
-        <div class="stat-val down" id="statDownToday">0</div>
-        <div class="stat-sub">跌穿 20 SMA 或訊號低</div>
-      </div>
-      <div class="stat-card" data-filter="UP_TREND" onclick="setFilter('UP_TREND')">
-        <div class="stat-label">升勢維持中</div>
-        <div class="stat-val" style="color:#86efac;" id="statUpTrend">0</div>
-        <div class="stat-sub">含重上 20 SMA 恢復</div>
-      </div>
-      <div class="stat-card" data-filter="NEUTRAL" onclick="setFilter('NEUTRAL')">
-        <div class="stat-label">中性／觀望</div>
-        <div class="stat-val" style="color:var(--muted);" id="statNeutral">0</div>
-        <div class="stat-sub">未處於升勢或當日轉訊</div>
-      </div>
-      <div class="stat-card" data-filter="RECENT_10D" onclick="setFilter('RECENT_10D')">
-        <div class="stat-label">近 10 日有訊號（獨立計數）</div>
-        <div class="stat-val" style="color:var(--amber);" id="statRecent">0</div>
-        <div class="stat-sub">不計入上方 4 類總和</div>
-      </div>
-    </div>
+  <div class="max-w-[1600px] mx-auto px-4 py-6 space-y-5">
 
-    <!-- 篩選與操作列 -->
-    <div class="controls">
-      <div class="controls-row">
-        <div class="controls-group">
-          <input id="searchInput" type="text" placeholder="搜尋代號或名稱（如 06693、01030、赤峰黃金）" />
-          <button class="filter-btn active" data-filter="ALL" onclick="setFilter('ALL')">全部</button>
-          <button class="filter-btn" data-filter="UP_TODAY" onclick="setFilter('UP_TODAY')">今日轉升勢</button>
-          <button class="filter-btn" data-filter="DOWN_TODAY" onclick="setFilter('DOWN_TODAY')">今日轉跌勢</button>
-          <button class="filter-btn" data-filter="UP_TREND" onclick="setFilter('UP_TREND')">升勢維持中</button>
-          <button class="filter-btn" data-filter="NEUTRAL" onclick="setFilter('NEUTRAL')">中性／觀望</button>
-          <button class="filter-btn" data-filter="RECENT_10D" onclick="setFilter('RECENT_10D')">近10日有訊號</button>
-        </div>
-
-        <div class="controls-group">
-          <label class="checkbox-wrap">
-            <input type="checkbox" id="aboveSma20Chk" />
-            只看收市 ≥ 20 SMA
-          </label>
-          <label class="checkbox-wrap">
-            <input type="checkbox" id="adxFilterChk" />
-            只看 ADX ≥ 20
-          </label>
-        </div>
-      </div>
-
-      <div class="banner-bar">
+    <!-- 頂部標題與操作列 -->
+    <header class="card-panel rounded-xl p-5 shadow-lg">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <strong style="color:var(--blue);">同步規則說明：</strong>
-          +DI 上穿 -DI 後下一日收市陽燭 → <strong>轉升勢（升勢中亦會重觸發更新）</strong>；收市 &lt; 20 SMA 或收市 &lt; 訊號最低價 → <strong>轉跌勢</strong>；其後重上 20 SMA → <strong>恢復升勢</strong>。
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="text-xl md:text-2xl font-bold text-white tracking-tight">
+              港股通 DMI 轉升／轉跌勢 Dashboard
+            </h1>
+            <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+              HK-DMI v3.2
+            </span>
+            <span id="dataSourceBadge" class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              線上 data.json
+            </span>
+          </div>
+          <p class="mt-2 text-xs md:text-sm text-slate-300 leading-relaxed">
+            <strong class="text-emerald-400">轉升／再轉升</strong>：+DI 上穿 -DI 之後一日 收市陽燭（升勢中亦會重觸發更新基準）或 重上 20 SMA 恢復升勢 ｜
+            <strong class="text-rose-400">轉跌勢</strong>：收市跌穿 20 SMA <strong>或</strong> 收市跌穿轉升勢訊號最低價
+          </p>
         </div>
-        <div id="visibleCount" style="font-weight:600;color:var(--text);">顯示 0 隻</div>
-      </div>
-    </div>
 
-    <!-- 主數據表 -->
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>展開</th>
-            <th>代號</th>
-            <th>名稱</th>
-            <th>趨勢狀態</th>
-            <th>說明／觸發原因</th>
-            <th class="sortable" onclick="toggleSort('close')">收市價 <span id="sort_close"></span></th>
-            <th class="sortable" onclick="toggleSort('pct_change')">單日升跌% <span id="sort_pct_change"></span></th>
-            <th class="sortable" onclick="toggleSort('sma20')">20 SMA <span id="sort_sma20"></span></th>
-            <th class="sortable" onclick="toggleSort('sig_low')">訊號燭最低 <span id="sort_sig_low"></span></th>
-            <th class="sortable" onclick="toggleSort('plus_di')">+DI <span id="sort_plus_di"></span></th>
-            <th class="sortable" onclick="toggleSort('minus_di')">-DI <span id="sort_minus_di"></span></th>
-            <th class="sortable" onclick="toggleSort('adx')">ADX <span id="sort_adx"></span></th>
-            <th>轉升日期</th>
-            <th>最近轉跌日期</th>
-            <th>轉升收市價</th>
-            <th class="sortable" onclick="toggleSort('pnl_pct')">盈虧% <span id="sort_pnl_pct"></span></th>
-            <th>近10日訊號</th>
-          </tr>
-        </thead>
-        <tbody id="mainTbody"></tbody>
-      </table>
-    </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="bg-slate-900/90 border border-slate-700/80 rounded-lg px-3.5 py-2 text-xs">
+            <div class="text-slate-400">最後更新</div>
+            <div id="lastUpdatedText" class="font-mono font-semibold text-slate-100 text-sm">--</div>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-700/80 rounded-lg px-3.5 py-2 text-xs">
+            <div class="text-slate-400">已掃描標的</div>
+            <div id="scannedCountText" class="font-mono font-semibold text-sky-400 text-sm">0 隻</div>
+          </div>
+          <button onclick="openJsonModal()" class="px-3.5 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-600 transition cursor-pointer">
+            載入 data.json
+          </button>
+          <button onclick="exportCsv()" class="px-3.5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow transition cursor-pointer">
+            匯出 CSV
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 6 大狀態指標卡片 -->
+    <section class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+      <div onclick="setStatusFilter('ALL')" class="card-panel rounded-xl p-4 cursor-pointer hover:border-slate-500 transition">
+        <div class="text-xs text-slate-400 font-medium">全部股票</div>
+        <div id="kpiAll" class="text-2xl font-bold text-white mt-1 font-mono">0</div>
+        <div class="text-[11px] text-slate-500 mt-1">4 種狀態總和</div>
+      </div>
+
+      <div onclick="setStatusFilter('TURN_UP')" class="card-panel rounded-xl p-4 cursor-pointer hover:border-emerald-500/60 transition">
+        <div class="text-xs text-emerald-400 font-medium">今日轉升勢</div>
+        <div id="kpiTurnUp" class="text-2xl font-bold text-emerald-400 mt-1 font-mono">0</div>
+        <div class="text-[11px] text-slate-500 mt-1">含升勢中再交叉陽燭</div>
+      </div>
+
+      <div onclick="setStatusFilter('TURN_DOWN')" class="card-panel rounded-xl p-4 cursor-pointer hover:border-rose-500/60 transition">
+        <div class="text-xs text-rose-400 font-medium">今日轉跌勢</div>
+        <div id="kpiTurnDown" class="text-2xl font-bold text-rose-400 mt-1 font-mono">0</div>
+        <div class="text-[11px] text-slate-500 mt-1">跌穿 20 SMA 或訊號低</div>
+      </div>
+
+      <div onclick="setStatusFilter('UPTREND')" class="card-panel rounded-xl p-4 cursor-pointer hover:border-sky-500/60 transition">
+        <div class="text-xs text-sky-400 font-medium">升勢維持中</div>
+        <div id="kpiUptrend" class="text-2xl font-bold text-sky-400 mt-1 font-mono">0</div>
+        <div class="text-[11px] text-slate-500 mt-1">含重上 20 SMA 恢復</div>
+      </div>
+
+      <div onclick="setStatusFilter('NEUTRAL')" class="card-panel rounded-xl p-4 cursor-pointer hover:border-slate-500 transition">
+        <div class="text-xs text-slate-300 font-medium">中性／觀望</div>
+        <div id="kpiNeutral" class="text-2xl font-bold text-slate-300 mt-1 font-mono">0</div>
+        <div class="text-[11px] text-slate-500 mt-1">未處於升勢或當日轉訊</div>
+      </div>
+
+      <div onclick="setStatusFilter('RECENT_10D')" class="card-panel rounded-xl p-4 cursor-pointer hover:border-amber-500/60 transition">
+        <div class="text-xs text-amber-400 font-medium">近 10 日有訊號（獨立計數）</div>
+        <div id="kpiRecent10d" class="text-2xl font-bold text-amber-400 mt-1 font-mono">0</div>
+        <div class="text-[11px] text-slate-500 mt-1">不計入上方 4 類總和</div>
+      </div>
+    </section>
+
+    <!-- 篩選與搜尋控制列 -->
+    <section class="card-panel rounded-xl p-4 space-y-3">
+      <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <!-- 狀態頁籤 -->
+        <div id="statusTabs" class="flex flex-wrap gap-2">
+          <button data-status="ALL" onclick="setStatusFilter('ALL')" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white transition cursor-pointer">全部</button>
+          <button data-status="TURN_UP" onclick="setStatusFilter('TURN_UP')" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer">今日轉升勢</button>
+          <button data-status="TURN_DOWN" onclick="setStatusFilter('TURN_DOWN')" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer">今日轉跌勢</button>
+          <button data-status="UPTREND" onclick="setStatusFilter('UPTREND')" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer">升勢維持中</button>
+          <button data-status="NEUTRAL" onclick="setStatusFilter('NEUTRAL')" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer">中性／觀望</button>
+          <button data-status="RECENT_10D" onclick="setStatusFilter('RECENT_10D')" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer">近10日有訊號</button>
+        </div>
+
+        <!-- 條件開關與搜尋 -->
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none bg-slate-900/70 px-3 py-1.5 rounded-lg border border-slate-700/70">
+            <input id="filterAboveSma" type="checkbox" onchange="applyFilters()" class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
+            <span>只看收市 ≥ 20 SMA</span>
+          </label>
+          <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none bg-slate-900/70 px-3 py-1.5 rounded-lg border border-slate-700/70">
+            <input id="filterAdx20" type="checkbox" onchange="applyFilters()" class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
+            <span>只看 ADX ≥ 20</span>
+          </label>
+          <input
+            id="searchInput"
+            type="text"
+            oninput="applyFilters()"
+            placeholder="搜尋代號或名稱 (如 00700 / 騰訊)..."
+            class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-56"
+          />
+          <button onclick="toggleChartsPanel()" id="toggleChartBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs text-sky-300 font-medium transition cursor-pointer">
+            收合圖表分析
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-xs text-slate-400">
+        <div>
+          <strong class="text-slate-200">同步規則說明：</strong>
+          +DI 上穿 -DI 後下一日收市陽燭 → <strong class="text-emerald-400">轉升勢（升勢中亦會重觸發更新）</strong>；收市 &lt; 20 SMA 或收市 &lt; 訊號最低價 → <strong class="text-rose-400">轉跌勢</strong>；其後重上 20 SMA → <strong class="text-sky-400">恢復升勢</strong>。
+        </div>
+        <div class="font-medium text-slate-300">
+          顯示 <span id="visibleCountText" class="text-white font-mono font-bold">0</span> 隻
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 互動視覺化圖表區 ==================== -->
+    <section id="chartsSection" class="space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+        <!-- 圖表 1：市場趨勢狀態分佈圖 -->
+        <div class="card-panel rounded-xl p-4 lg:col-span-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <div>
+              <h2 class="text-sm font-bold text-white">趨勢狀態結構分佈</h2>
+              <p class="text-[11px] text-slate-400">點擊圖表區塊可直接篩選對應狀態</p>
+            </div>
+            <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700 text-[11px]">
+              <button id="btnDistDoughnut" onclick="switchDistChartType('doughnut')" class="px-2 py-1 rounded bg-indigo-600 text-white cursor-pointer">環形</button>
+              <button id="btnDistBar" onclick="switchDistChartType('bar')" class="px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer">柱狀</button>
+            </div>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="statusDistChart"></canvas>
+          </div>
+        </div>
+
+        <!-- 圖表 2：+DI vs -DI 動能象限氣泡圖 -->
+        <div class="card-panel rounded-xl p-4 lg:col-span-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <div>
+              <h2 class="text-sm font-bold text-white">DMI 多空動能象限圖（+DI vs -DI）</h2>
+              <p class="text-[11px] text-slate-400">氣泡大小 = ADX 強度｜虛線上方為 +DI &gt; -DI 多頭區｜點擊跳轉該股</p>
+            </div>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="dmiQuadrantChart"></canvas>
+          </div>
+        </div>
+
+        <!-- 圖表 3：ADX 趨勢強度分層堆疊圖 -->
+        <div class="card-panel rounded-xl p-4 lg:col-span-3 flex flex-col justify-between">
+          <div class="mb-2">
+            <h2 class="text-sm font-bold text-white">ADX 趨勢強度分層</h2>
+            <p class="text-[11px] text-slate-400">按目前篩選標的統計 ADX 區間分佈</p>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="adxBucketChart"></canvas>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 圖表 4：升勢持倉累計盈虧% / 單日升跌% 排行榜 -->
+      <div class="card-panel rounded-xl p-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-white" id="rankingChartTitle">升勢標的累計盈虧% 排行榜（Top 15 表現最佳 / 轉弱）</h2>
+            <p class="text-[11px] text-slate-400" id="rankingChartSubtitle">僅統計「今日轉升勢」及「升勢維持中」且具轉升基準價之標的；點擊長條定位股票</p>
+          </div>
+          <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700 text-xs self-start">
+            <button id="btnRankPnl" onclick="switchRankMode('pnl')" class="px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer">轉升累計盈虧%</button>
+            <button id="btnRankDaily" onclick="switchRankMode('daily')" class="px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer">單日升跌%焦點</button>
+          </div>
+        </div>
+        <div class="relative h-64 w-full">
+          <canvas id="rankingBarChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- 數據明細表格 -->
+    <section class="card-panel rounded-xl overflow-hidden shadow-lg">
+      <div class="overflow-x-auto max-h-[68vh]">
+        <table class="w-full text-left border-collapse table-sticky text-xs">
+          <thead>
+            <tr class="border-b border-slate-700 text-slate-300 font-semibold whitespace-nowrap">
+              <th class="py-3 px-2.5 text-center w-10">展開</th>
+              <th class="py-3 px-3 cursor-pointer hover:text-white" onclick="sortBy('code')">代號 ↕</th>
+              <th class="py-3 px-3 cursor-pointer hover:text-white" onclick="sortBy('name')">名稱 ↕</th>
+              <th class="py-3 px-3 cursor-pointer hover:text-white" onclick="sortBy('status')">趨勢狀態 ↕</th>
+              <th class="py-3 px-3">說明／觸發原因</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('close')">收市價 ↕</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('change_pct')">單日升跌% ↕</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('sma20')">20 SMA ↕</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('signal_low')">訊號燭最低 ↕</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('plus_di')">+DI ↕</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('minus_di')">-DI ↕</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('adx')">ADX ↕</th>
+              <th class="py-3 px-3 cursor-pointer hover:text-white" onclick="sortBy('turn_up_date')">轉升日期 ↕</th>
+              <th class="py-3 px-3 cursor-pointer hover:text-white" onclick="sortBy('turn_down_date')">最近轉跌日期 ↕</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('turn_up_close')">轉升收市價 ↕</th>
+              <th class="py-3 px-3 text-right cursor-pointer hover:text-white" onclick="sortBy('pnl_pct')">盈虧% ↕</th>
+              <th class="py-3 px-3">近10日訊號</th>
+            </tr>
+          </thead>
+          <tbody id="stockTableBody" class="divide-y divide-slate-800/80">
+            <tr>
+              <td colspan="17" class="py-12 text-center text-slate-400">正在嘗試載入 data.json...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
   </div>
 
-  <!-- 載入自訂 data.json 視窗 -->
-  <div id="jsonModal" class="modal-backdrop" onclick="if(event.target===this)closeJsonModal()">
-    <div class="modal-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong style="font-size:16px;">載入自訂 data.json</strong>
-        <button onclick="closeJsonModal()">✕</button>
+  <!-- 載入自訂 data.json Modal -->
+  <div id="jsonModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="card-panel rounded-xl max-w-2xl w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-3">
+        <h3 class="text-base font-bold text-white">載入自訂 data.json</h3>
+        <button onclick="closeJsonModal()" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
       </div>
-      <div style="font-size:12px;color:var(--muted);margin-top:6px;">
-        可選擇本機 JSON 檔案，或直接貼上 JSON 內容覆蓋目前畫面。
+      <p class="text-xs text-slate-300">可選擇本機 JSON 檔案，或直接貼上 JSON 內容覆蓋目前畫面。</p>
+      <div>
+        <input id="jsonFileInput" type="file" accept=".json,application/json" onchange="handleJsonFileUpload(event)" class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer" />
       </div>
-      <div style="margin-top:10px;">
-        <input type="file" id="jsonFileInput" accept=".json,application/json" />
-      </div>
-      <textarea id="jsonPasteArea" placeholder='貼上 { "updated_at": "...", "data": [ ... ] }'></textarea>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
-        <button onclick="closeJsonModal()">取消</button>
-        <button class="export-btn" onclick="applyPastedJson()">套用 JSON</button>
+      <textarea id="jsonTextInput" rows="10" placeholder='{"updated_at": "2026-12-14 16:15", "stocks": [...]}' class="w-full rounded-lg bg-slate-950 border border-slate-700 p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"></textarea>
+      <div class="flex justify-end gap-2.5 pt-2">
+        <button onclick="closeJsonModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer">取消</button>
+        <button onclick="applyPastedJson()" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs text-white font-semibold cursor-pointer">套用 JSON</button>
       </div>
     </div>
   </div>
 
   <script>
-    let allStocks = [];
-    let currentFiltered = [];
-    let currentFilter = "ALL";
-    let sortKey = null;
-    let sortAsc = false;
-    const expandedCodes = new Set();
+    // ==================== 全域狀態 ====================
+    let rawStocks = [];
+    let filteredStocks = [];
+    let currentStatusFilter = 'ALL';
+    let sortConfig = { key: 'adx', dir: 'desc' };
+    let expandedCodes = new Set();
+    let rowMiniCharts = {};
 
-    function toNum(v) {
-      if (v === null || v === undefined || v === "") return null;
-      const n = Number(v);
-      return Number.isNaN(n) ? null : n;
+    // Chart.js 實例
+    let statusDistChartInstance = null;
+    let dmiQuadrantChartInstance = null;
+    let adxBucketChartInstance = null;
+    let rankingBarChartInstance = null;
+
+    let distChartType = 'doughnut';
+    let rankChartMode = 'pnl';
+
+    // 內建示範資料（當本機直接開啟 HTML 或尚未讀取到 data.json 時提供即時預覽）
+    const DEMO_DATA = {
+      updated_at: "示範預覽模式（自動讀取 ./data.json 失敗時顯示）",
+      stocks: [
+        { code: "00700", name: "騰訊控股", status: "TURN_UP", reason: "+DI上穿-DI後收市陽燭 (ADX 28.4)", close: 432.60, change_pct: 2.85, sma20: 416.20, signal_low: 421.00, plus_di: 31.4, minus_di: 16.2, adx: 28.4, turn_up_date: "2026-12-14", turn_down_date: "2026-11-19", turn_up_close: 432.60, pnl_pct: 0.00, recent_10d: "12/14 轉升" },
+        { code: "09988", name: "阿里巴巴-W", status: "UPTREND", reason: "升勢維持中（高於 20 SMA 及訊號低）", close: 94.85, change_pct: 1.44, sma20: 89.40, signal_low: 88.10, plus_di: 34.8, minus_di: 14.5, adx: 33.1, turn_up_date: "2026-12-03", turn_down_date: "2026-11-12", turn_up_close: 89.20, pnl_pct: 6.33, recent_10d: "12/03 轉升" },
+        { code: "03690", name: "美團-W", status: "UPTREND", reason: "升勢中再交叉陽燭更新基準", close: 176.40, change_pct: 3.16, sma20: 165.80, signal_low: 171.20, plus_di: 38.2, minus_di: 13.1, adx: 36.7, turn_up_date: "2026-12-11", turn_down_date: "2026-11-08", turn_up_close: 172.00, pnl_pct: 2.56, recent_10d: "12/11 再轉升" },
+        { code: "01810", name: "小米集團-W", status: "UPTREND", reason: "升勢維持中", close: 31.25, change_pct: 0.97, sma20: 28.90, signal_low: 28.45, plus_di: 41.0, minus_di: 11.8, adx: 42.5, turn_up_date: "2026-11-26", turn_down_date: "2026-10-29", turn_up_close: 28.60, pnl_pct: 9.27, recent_10d: "-" },
+        { code: "00941", name: "中國移動", status: "TURN_UP", reason: "重上 20 SMA 恢復升勢", close: 74.90, change_pct: 1.22, sma20: 74.15, signal_low: 73.60, plus_di: 24.5, minus_di: 19.8, adx: 21.3, turn_up_date: "2026-12-14", turn_down_date: "2026-12-06", turn_up_close: 74.90, pnl_pct: 0.00, recent_10d: "12/14 恢復" },
+        { code: "01211", name: "比亞迪股份", status: "TURN_DOWN", reason: "收市跌穿 20 SMA (274.50)", close: 271.80, change_pct: -2.30, sma20: 274.50, signal_low: 273.00, plus_di: 18.4, minus_di: 26.9, adx: 24.1, turn_up_date: "2026-11-28", turn_down_date: "2026-12-14", turn_up_close: 276.40, pnl_pct: -1.66, recent_10d: "12/14 轉跌" },
+        { code: "02318", name: "中國平安", status: "TURN_DOWN", reason: "收市跌穿轉升訊號最低價 (47.80)", close: 47.35, change_pct: -1.87, sma20: 47.40, signal_low: 47.80, plus_di: 20.1, minus_di: 24.7, adx: 19.6, turn_up_date: "2026-12-05", turn_down_date: "2026-12-14", turn_up_close: 48.20, pnl_pct: -1.76, recent_10d: "12/05 轉升, 12/14 轉跌" },
+        { code: "00388", name: "香港交易所", status: "UPTREND", reason: "升勢維持中", close: 318.00, change_pct: 1.60, sma20: 304.10, signal_low: 301.40, plus_di: 33.9, minus_di: 15.0, adx: 29.8, turn_up_date: "2026-12-02", turn_down_date: "2026-11-15", turn_up_close: 303.60, pnl_pct: 4.74, recent_10d: "12/02 轉升" },
+        { code: "00883", name: "中國海洋石油", status: "NEUTRAL", reason: "未處於升勢（-DI > +DI 盤整）", close: 18.42, change_pct: -0.43, sma20: 18.75, signal_low: null, plus_di: 16.5, minus_di: 25.3, adx: 17.8, turn_up_date: "2026-11-04", turn_down_date: "2026-11-25", turn_up_close: 19.10, pnl_pct: null, recent_10d: "-" },
+        { code: "01024", name: "快手-W", status: "TURN_UP", reason: "+DI上穿-DI後收市陽燭", close: 52.40, change_pct: 4.17, sma20: 49.60, signal_low: 50.10, plus_di: 29.7, minus_di: 17.9, adx: 25.4, turn_up_date: "2026-12-14", turn_down_date: "2026-11-21", turn_up_close: 52.40, pnl_pct: 0.00, recent_10d: "12/14 轉升" },
+        { code: "02020", name: "安踏體育", status: "NEUTRAL", reason: "觀望（等待 +DI 上穿後陽燭確認）", close: 81.15, change_pct: 0.31, sma20: 82.05, signal_low: null, plus_di: 19.2, minus_di: 22.8, adx: 14.9, turn_up_date: "2026-11-01", turn_down_date: "2026-11-29", turn_up_close: 84.50, pnl_pct: null, recent_10d: "-" },
+        { code: "09868", name: "小鵬汽車-W", status: "UPTREND", reason: "升勢維持中", close: 56.90, change_pct: 3.45, sma20: 51.30, signal_low: 50.20, plus_di: 39.5, minus_di: 12.4, adx: 38.9, turn_up_date: "2026-11-29", turn_down_date: "2026-11-10", turn_up_close: 51.00, pnl_pct: 11.57, recent_10d: "-" }
+      ]
+    };
+
+    // ==================== 資料正規化（相容各種 data.json 欄位命名） ====================
+    function normalizeStatus(rawStatus, item) {
+      const s = String(rawStatus || item.trend_status || item.state || '').trim().toUpperCase();
+      if (['TURN_UP', 'TODAY_UP', 'NEW_UP', '今日轉升勢', '轉升勢', '再轉升'].some(k => s.includes(k))) return 'TURN_UP';
+      if (['TURN_DOWN', 'TODAY_DOWN', 'NEW_DOWN', '今日轉跌勢', '轉跌勢'].some(k => s.includes(k))) return 'TURN_DOWN';
+      if (['UPTREND', 'IN_UPTREND', 'HOLD_UP', '升勢維持中', '維持升勢', '恢復升勢'].some(k => s.includes(k))) return 'UPTREND';
+      return 'NEUTRAL';
     }
 
-    function fmtNum(v, digits = 3, suffix = "") {
-      const n = toNum(v);
-      return n === null ? "--" : `${n.toFixed(digits)}${suffix}`;
-    }
+    function normalizeDataset(payload) {
+      let list = [];
+      let updatedAt = '--';
 
-    function colorClass(v) {
-      const n = toNum(v);
-      if (n === null || n === 0) return "";
-      return n > 0 ? "up" : "down";
-    }
-
-    function fmtSigned(v, digits = 2, suffix = "") {
-      const n = toNum(v);
-      if (n === null) return "--";
-      return `${n > 0 ? "+" : ""}${n.toFixed(digits)}${suffix}`;
-    }
-
-    function statusBadge(st) {
-      const map = {
-        UP_TODAY:   ["今日轉升勢", "b-buy"],
-        DOWN_TODAY: ["今日轉跌勢", "b-sell"],
-        UP_TREND:   ["升勢維持中", "b-hold"],
-        NEUTRAL:    ["中性／觀望", "b-wait"],
-      };
-      const [label, cls] = map[st] || [st || "中性／觀望", "b-wait"];
-      return `<span class="badge ${cls}">${label}</span>`;
-    }
-
-    function evaluateItem(item) {
-      const series = Array.isArray(item.candles) && item.candles.length
-        ? item.candles
-        : (Array.isArray(item.history_10d) && item.history_10d.length ? item.history_10d : null);
-
-      if (!series) {
-        const rawSt = String(item.status || "").toUpperCase();
-        let st = "NEUTRAL";
-        if (rawSt === "BUY_TODAY" || rawSt === "UP_TODAY") st = "UP_TODAY";
-        else if (rawSt === "SELL_TODAY" || rawSt === "DOWN_TODAY") st = "DOWN_TODAY";
-        else if (rawSt === "HOLD" || rawSt === "HOLDING" || rawSt === "UP_TREND") st = "UP_TREND";
-
-        const upDate = item.up_date || item.buy_date || "--";
-        const upPrice = toNum(item.up_price ?? item.buy_price);
-        const closeVal = toNum(item.close);
-        const pnlVal = toNum(item.pnl_pct) ?? ((closeVal !== null && upPrice && upPrice !== 0 && upDate !== "--") ? ((closeVal - upPrice) / upPrice) * 100 : null);
-
-        return {
-          status: st,
-          reason: item.exit_reason || (st === "UP_TODAY" ? "交叉翌日陽燭" : st === "UP_TREND" ? "升勢中" : "--"),
-          close: closeVal,
-          pct_change: toNum(item.pct_change),
-          sma20: toNum(item.sma20),
-          sig_low: toNum(item.sig_low ?? item.stop_loss),
-          plus_di: toNum(item.plus_di),
-          minus_di: toNum(item.minus_di),
-          adx: toNum(item.adx),
-          up_date: upDate,
-          last_down_date: item.last_down_date || "--",
-          up_price: upPrice,
-          pnl_pct: pnlVal,
-          signals_10d: item.recent_10d_signals || "",
-          computedHistory: []
-        };
+      if (Array.isArray(payload)) {
+        list = payload;
+      } else if (payload && typeof payload === 'object') {
+        updatedAt = payload.updated_at || payload.last_updated || payload.timestamp || payload.date || '--';
+        list = payload.stocks || payload.data || payload.items || payload.records || [];
       }
 
-      const bars = [...series].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
-      const closes = bars.map(b => toNum(b.close));
-
-      let inUpTrend = false;
-      let refDate = "--";
-      let refPrice = null;
-      let sigLowRef = null;
-      let lastDownDate = "--";
-      let lastStatus = "NEUTRAL";
-      let lastReason = "--";
-      const computedHistory = [];
-
-      for (let i = 0; i < bars.length; i++) {
-        const b = bars[i];
-        const c = toNum(b.close);
-        const o = toNum(b.open) ?? toNum(b.prev_close) ?? c;
-        const l = toNum(b.low) ?? c;
-        const pdi = toNum(b.plus_di);
-        const mdi = toNum(b.minus_di);
-        const adxVal = toNum(b.adx);
-        const pctChg = toNum(b.pct_change) ?? (i > 0 && closes[i - 1] ? ((c - closes[i - 1]) / closes[i - 1]) * 100 : null);
-
-        let sma20Val = toNum(b.sma20);
-        if (sma20Val === null && i >= 19) {
-          let sum20 = 0;
-          let valid20 = true;
-          for (let k = i - 19; k <= i; k++) {
-            if (closes[k] === null) { valid20 = false; break; }
-            sum20 += closes[k];
-          }
-          if (valid20) sma20Val = sum20 / 20;
-        }
-
-        let prevCrossUp = false;
-        if (i >= 2) {
-          const prevPdi = toNum(bars[i - 1].plus_di);
-          const prevMdi = toNum(bars[i - 1].minus_di);
-          const prev2Pdi = toNum(bars[i - 2].plus_di);
-          const prev2Mdi = toNum(bars[i - 2].minus_di);
-          if (pdi !== null && mdi !== null && prevPdi !== null && prevMdi !== null && prev2Pdi !== null && prev2Mdi !== null) {
-            prevCrossUp = (prev2Pdi <= prev2Mdi) && (prevPdi > prevMdi);
-          }
-        }
-
-        const isBullBar = c !== null && o !== null && c > o;
-        const newUpTrigger = prevCrossUp && isBullBar && c !== null && l !== null;
-        const breakSma20 = c !== null && sma20Val !== null && c < sma20Val;
-        const breakSigLow = c !== null && sigLowRef !== null && c < sigLowRef;
-        const reclaimSma20 = c !== null && sma20Val !== null && c >= sma20Val && (sigLowRef === null || c >= sigLowRef);
-
-        let barStatus = inUpTrend ? "UP_TREND" : "NEUTRAL";
-        let barReason = inUpTrend ? "升勢中" : "--";
-        let daySignal = null;
-
-        if (newUpTrigger) {
-          const wasUp = inUpTrend;
-          barStatus = "UP_TODAY";
-          inUpTrend = true;
-          refDate = b.date || "--";
-          refPrice = c;
-          sigLowRef = l;
-          barReason = wasUp ? "升勢中再交叉陽燭" : "交叉翌日陽燭";
-          daySignal = `${b.date || "--"}:UP(${wasUp ? "再轉升" : "轉升"})`;
-        } else if (inUpTrend) {
-          if (breakSma20 || breakSigLow) {
-            barStatus = "DOWN_TODAY";
-            inUpTrend = false;
-            lastDownDate = b.date || "--";
-            if (breakSma20 && breakSigLow) barReason = "跌穿20SMA+訊號低";
-            else if (breakSma20) barReason = "跌穿20SMA";
-            else barReason = "跌穿訊號燭低";
-            daySignal = `${b.date || "--"}:DOWN(${barReason})`;
-          }
-        } else {
-          if (reclaimSma20 && refDate !== "--") {
-            barStatus = "UP_TREND";
-            inUpTrend = true;
-            barReason = "重上20SMA恢復升勢";
-          }
-        }
-
-        const pnlPct = (refPrice && refPrice !== 0 && c !== null && refDate !== "--")
-          ? ((c - refPrice) / refPrice) * 100
+      const normalized = list.map((item, idx) => {
+        const close = parseFloat(item.close ?? item.price ?? item.last_close ?? 0) || 0;
+        const sma20 = parseFloat(item.sma20 ?? item.sma_20 ?? item.ma20 ?? 0) || 0;
+        const signalLow = item.signal_low !== null && item.signal_low !== undefined && item.signal_low !== ''
+          ? parseFloat(item.signal_low ?? item.sig_low ?? item.low_ref)
+          : null;
+        const turnUpClose = item.turn_up_close !== null && item.turn_up_close !== undefined && item.turn_up_close !== ''
+          ? parseFloat(item.turn_up_close ?? item.entry_price ?? item.signal_close)
           : null;
 
-        computedHistory.push({
-          date: b.date || "--",
-          close: c,
-          pct_change: pctChg,
-          sma20: sma20Val,
-          sig_low: sigLowRef,
-          plus_di: pdi,
-          minus_di: mdi,
-          adx: adxVal,
-          status: barStatus,
-          reason: barReason,
-          pnl_pct: pnlPct,
-          _signal: daySignal
-        });
+        let pnlPct = item.pnl_pct !== null && item.pnl_pct !== undefined && item.pnl_pct !== ''
+          ? parseFloat(item.pnl_pct)
+          : (turnUpClose && close ? ((close - turnUpClose) / turnUpClose) * 100 : null);
 
-        if (i === bars.length - 1) {
-          lastStatus = barStatus;
-          lastReason = barReason;
+        const recent10d = String(item.recent_10d ?? item.recent_signals ?? item.signals_10d ?? '-').trim();
+        const hasRecent10d = Boolean(item.has_recent_10d) || (recent10d !== '' && recent10d !== '-' && recent10d !== '無' && recent10d !== 'null');
+
+        return {
+          code: String(item.code ?? item.symbol ?? item.ticker ?? `STK${idx}`).padStart(5, '0'),
+          name: String(item.name ?? item.stock_name ?? item.title ?? '--'),
+          status: normalizeStatus(item.status, item),
+          rawStatusLabel: String(item.status_label ?? item.status_text ?? ''),
+          reason: String(item.reason ?? item.trigger ?? item.note ?? item.description ?? '--'),
+          close,
+          change_pct: parseFloat(item.change_pct ?? item.pct_change ?? item.chg_pct ?? 0) || 0,
+          sma20,
+          signal_low: isNaN(signalLow) ? null : signalLow,
+          plus_di: parseFloat(item.plus_di ?? item.pdi ?? item.di_plus ?? 0) || 0,
+          minus_di: parseFloat(item.minus_di ?? item.mdi ?? item.di_minus ?? 0) || 0,
+          adx: parseFloat(item.adx ?? 0) || 0,
+          turn_up_date: String(item.turn_up_date ?? item.up_date ?? '-'),
+          turn_down_date: String(item.turn_down_date ?? item.down_date ?? '-'),
+          turn_up_close: isNaN(turnUpClose) ? null : turnUpClose,
+          pnl_pct: isNaN(pnlPct) ? null : pnlPct,
+          recent_10d: recent10d || '-',
+          has_recent_10d: hasRecent10d,
+          history: Array.isArray(item.history) ? item.history : null
+        };
+      });
+
+      return { updatedAt, stocks: normalized };
+    }
+
+    // ==================== 載入資料流程 ====================
+    async function initDashboard() {
+      try {
+        const res = await fetch('./data.json?t=' + Date.now());
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        loadPayloadIntoState(json, '線上 data.json', 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30');
+      } catch (err) {
+        console.warn('未能讀取 ./data.json，改用內建示範數據：', err);
+        loadPayloadIntoState(DEMO_DATA, '示範數據（可載入 data.json）', 'bg-amber-500/15 text-amber-300 border-amber-500/30');
+      }
+    }
+
+    function loadPayloadIntoState(payload, badgeText, badgeClass) {
+      const parsed = normalizeDataset(payload);
+      rawStocks = parsed.stocks;
+      document.getElementById('lastUpdatedText').textContent = parsed.updatedAt;
+      document.getElementById('scannedCountText').textContent = `${rawStocks.length} 隻`;
+
+      const badge = document.getElementById('dataSourceBadge');
+      badge.textContent = badgeText;
+      badge.className = `px-2.5 py-0.5 text-xs font-medium rounded-full border ${badgeClass}`;
+
+      updateKpiCards();
+      applyFilters();
+    }
+
+    // ==================== 更新 6 張狀態卡片 ====================
+    function updateKpiCards() {
+      const cTurnUp = rawStocks.filter(s => s.status === 'TURN_UP').length;
+      const cTurnDown = rawStocks.filter(s => s.status === 'TURN_DOWN').length;
+      const cUptrend = rawStocks.filter(s => s.status === 'UPTREND').length;
+      const cNeutral = rawStocks.filter(s => s.status === 'NEUTRAL').length;
+      const cRecent10d = rawStocks.filter(s => s.has_recent_10d).length;
+
+      document.getElementById('kpiAll').textContent = rawStocks.length;
+      document.getElementById('kpiTurnUp').textContent = cTurnUp;
+      document.getElementById('kpiTurnDown').textContent = cTurnDown;
+      document.getElementById('kpiUptrend').textContent = cUptrend;
+      document.getElementById('kpiNeutral').textContent = cNeutral;
+      document.getElementById('kpiRecent10d').textContent = cRecent10d;
+    }
+
+    // ==================== 篩選與排序 ====================
+    function setStatusFilter(status) {
+      currentStatusFilter = status;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        if (btn.dataset.status === status) {
+          btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white transition cursor-pointer';
+        } else {
+          btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition cursor-pointer';
         }
-      }
-
-      const last10 = computedHistory.slice(-10);
-      const recent10Signals = last10.map(x => x._signal).filter(Boolean).join("; ");
-      const latest = computedHistory[computedHistory.length - 1] || {};
-
-      return {
-        status: lastStatus,
-        reason: lastReason,
-        close: latest.close ?? toNum(item.close),
-        pct_change: latest.pct_change ?? toNum(item.pct_change),
-        sma20: latest.sma20 ?? toNum(item.sma20),
-        sig_low: latest.sig_low ?? toNum(item.sig_low ?? item.stop_loss),
-        plus_di: latest.plus_di ?? toNum(item.plus_di),
-        minus_di: latest.minus_di ?? toNum(item.minus_di),
-        adx: latest.adx ?? toNum(item.adx),
-        up_date: refDate,
-        last_down_date: lastDownDate,
-        up_price: refPrice,
-        pnl_pct: latest.pnl_pct ?? null,
-        signals_10d: recent10Signals,
-        computedHistory
-      };
+      });
+      applyFilters();
     }
 
-    function updateStats() {
-      const evaluated = allStocks.map(s => ({ item: s, v: evaluateItem(s) }));
-      document.getElementById("scannedCount").textContent = `${allStocks.length} 隻`;
-      document.getElementById("statAll").textContent = allStocks.length;
-      document.getElementById("statUpToday").textContent = evaluated.filter(x => x.v.status === "UP_TODAY").length;
-      document.getElementById("statDownToday").textContent = evaluated.filter(x => x.v.status === "DOWN_TODAY").length;
-      document.getElementById("statUpTrend").textContent = evaluated.filter(x => x.v.status === "UP_TREND").length;
-      document.getElementById("statNeutral").textContent = evaluated.filter(x => x.v.status === "NEUTRAL").length;
-      document.getElementById("statRecent").textContent = evaluated.filter(
-        x => x.v.signals_10d && String(x.v.signals_10d).trim() !== ""
-      ).length;
-    }
+    function applyFilters() {
+      const aboveSmaOnly = document.getElementById('filterAboveSma').checked;
+      const adx20Only = document.getElementById('filterAdx20').checked;
+      const keyword = document.getElementById('searchInput').value.trim().toLowerCase();
 
-    function setFilter(filterName) {
-      currentFilter = filterName;
-      document.querySelectorAll(".filter-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.filter === filterName);
+      filteredStocks = rawStocks.filter(s => {
+        if (currentStatusFilter === 'RECENT_10D') {
+          if (!s.has_recent_10d) return false;
+        } else if (currentStatusFilter !== 'ALL') {
+          if (s.status !== currentStatusFilter) return false;
+        }
+
+        if (aboveSmaOnly && !(s.sma20 > 0 && s.close >= s.sma20)) return false;
+        if (adx20Only && !(s.adx >= 20)) return false;
+
+        if (keyword) {
+          const matchCode = s.code.toLowerCase().includes(keyword);
+          const matchName = s.name.toLowerCase().includes(keyword);
+          if (!matchCode && !matchName) return false;
+        }
+        return true;
       });
-      document.querySelectorAll(".stat-card").forEach(card => {
-        card.classList.toggle("active-card", card.dataset.filter === filterName);
-      });
+
+      sortFilteredStocks();
+      document.getElementById('visibleCountText').textContent = filteredStocks.length;
       renderTable();
+      renderAllCharts();
     }
 
-    function toggleSort(key) {
-      if (sortKey === key) {
-        sortAsc = !sortAsc;
+    function sortBy(key) {
+      if (sortConfig.key === key) {
+        sortConfig.dir = sortConfig.dir === 'asc' ? 'desc' : 'asc';
       } else {
-        sortKey = key;
-        sortAsc = false;
+        sortConfig.key = key;
+        sortConfig.dir = 'desc';
       }
-      ["close", "pct_change", "sma20", "sig_low", "plus_di", "minus_di", "adx", "pnl_pct"].forEach(k => {
-        const el = document.getElementById(`sort_${k}`);
-        if (el) el.textContent = k === sortKey ? (sortAsc ? "▲" : "▼") : "";
-      });
+      sortFilteredStocks();
       renderTable();
     }
 
-    function renderHistorySubtable(item, v) {
-      const hist = v.computedHistory && v.computedHistory.length
-        ? v.computedHistory.slice(-10)
-        : (Array.isArray(item.history_10d) ? item.history_10d.slice(-10) : []);
+    function sortFilteredStocks() {
+      const { key, dir } = sortConfig;
+      const mult = dir === 'asc' ? 1 : -1;
+      filteredStocks.sort((a, b) => {
+        let va = a[key];
+        let vb = b[key];
+        if (va === null || va === undefined) return 1;
+        if (vb === null || vb === undefined) return -1;
+        if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * mult;
+        return String(va).localeCompare(String(vb), 'zh-Hant') * mult;
+      });
+    }
 
-      if (!hist.length) {
-        return `<div class="history-panel"><div class="history-title">暫無逐日記錄</div></div>`;
-      }
+    // ==================== 渲染表格與單股展開診斷圖 ====================
+    function getStatusBadgeHtml(status, customLabel) {
+      const map = {
+        TURN_UP: { text: customLabel || '今日轉升勢', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+        TURN_DOWN: { text: customLabel || '今日轉跌勢', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
+        UPTREND: { text: customLabel || '升勢維持中', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+        NEUTRAL: { text: customLabel || '中性／觀望', cls: 'bg-slate-700/60 text-slate-300 border-slate-600' }
+      };
+      const cfg = map[status] || map.NEUTRAL;
+      return `<span class="px-2 py-0.5 rounded text-[11px] font-semibold border whitespace-nowrap ${cfg.cls}">${cfg.text}</span>`;
+    }
 
-      const rowsHtml = [...hist].reverse().map(h => `
-        <tr>
-          <td>${h.date ?? "--"}</td>
-          <td>${fmtNum(h.close, 3)}</td>
-          <td class="${colorClass(h.pct_change)}">${fmtSigned(h.pct_change, 2, "%")}</td>
-          <td>${fmtNum(h.sma20, 3)}</td>
-          <td>${fmtNum(h.sig_low, 3)}</td>
-          <td>${fmtNum(h.plus_di, 2)}</td>
-          <td>${fmtNum(h.minus_di, 2)}</td>
-          <td>${fmtNum(h.adx, 2)}</td>
-          <td>${statusBadge(h.status)}</td>
-          <td>${h.reason || "--"}</td>
-          <td class="${colorClass(h.pnl_pct)}">${fmtSigned(h.pnl_pct, 2, "%")}</td>
-        </tr>
-      `).join("");
+    function fmtNum(val, digits = 2) {
+      if (val === null || val === undefined || isNaN(val)) return '<span class="text-slate-600">--</span>';
+      return Number(val).toFixed(digits);
+    }
 
-      return `
-        <div class="history-panel">
-          <div class="history-title"><strong>${item.code} ${item.name}</strong> — 最近 ${hist.length} 個交易日逐日記錄</div>
-          <div style="overflow-x:auto;">
-            <table class="history-table">
-              <thead>
-                <tr>
-                  <th>日期</th>
-                  <th>收市價</th>
-                  <th>升跌%</th>
-                  <th>20 SMA</th>
-                  <th>訊號燭最低</th>
-                  <th>+DI</th>
-                  <th>-DI</th>
-                  <th>ADX</th>
-                  <th>當日狀態</th>
-                  <th>說明</th>
-                  <th>盈虧%</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-          </div>
-        </div>
-      `;
+    function fmtSignedPct(val) {
+      if (val === null || val === undefined || isNaN(val)) return '<span class="text-slate-600">--</span>';
+      const n = Number(val);
+      const cls = n > 0 ? 'text-emerald-400' : n < 0 ? 'text-rose-400' : 'text-slate-300';
+      const prefix = n > 0 ? '+' : '';
+      return `<span class="font-mono font-medium ${cls}">${prefix}${n.toFixed(2)}%</span>`;
     }
 
     function renderTable() {
-      const q = document.getElementById("searchInput").value.trim().toLowerCase();
-      const onlyAboveSma20 = document.getElementById("aboveSma20Chk").checked;
-      const onlyStrongAdx = document.getElementById("adxFilterChk").checked;
-      const tbody = document.getElementById("mainTbody");
+      const tbody = document.getElementById('stockTableBody');
+      // 清除舊的展開列圖表
+      Object.values(rowMiniCharts).forEach(ch => ch && ch.destroy());
+      rowMiniCharts = {};
 
-      let rows = allStocks.map(item => ({ item, v: evaluateItem(item) })).filter(({ item, v }) => {
-        let matchStatus = true;
-        if (currentFilter === "RECENT_10D") {
-          matchStatus = Boolean(v.signals_10d && String(v.signals_10d).trim() !== "");
-        } else if (currentFilter !== "ALL") {
-          matchStatus = v.status === currentFilter;
-        }
-
-        const matchSma = !onlyAboveSma20 || (v.close !== null && v.sma20 !== null && v.close >= v.sma20);
-        const matchAdx = !onlyStrongAdx || (v.adx !== null && v.adx >= 20);
-        const codeMatch = String(item.code || "").toLowerCase().includes(q);
-        const yfMatch = String(item.yf_code || "").toLowerCase().includes(q);
-        const nameMatch = String(item.name || "").toLowerCase().includes(q);
-        return matchStatus && matchSma && matchAdx && (!q || codeMatch || yfMatch || nameMatch);
-      });
-
-      if (sortKey) {
-        rows = [...rows].sort((a, b) => {
-          const va = a.v[sortKey] === null || a.v[sortKey] === undefined ? -Infinity : Number(a.v[sortKey]);
-          const vb = b.v[sortKey] === null || b.v[sortKey] === undefined ? -Infinity : Number(b.v[sortKey]);
-          return sortAsc ? va - vb : vb - va;
-        });
-      }
-
-      currentFiltered = rows;
-      document.getElementById("visibleCount").textContent = `顯示 ${rows.length} 隻`;
-
-      if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="17" style="text-align:center;color:var(--muted);padding:24px;">沒有符合篩選條件的股票</td></tr>`;
+      if (filteredStocks.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="17" class="py-10 text-center text-slate-400">沒有符合目前篩選條件的標的</td></tr>`;
         return;
       }
 
-      const htmlParts = [];
-      for (const { item, v } of rows) {
-        const isOpen = expandedCodes.has(item.code);
-        const sigText = v.signals_10d && String(v.signals_10d).trim() !== "" ? v.signals_10d : "--";
+      let html = '';
+      filteredStocks.forEach(s => {
+        const isExpanded = expandedCodes.has(s.code);
+        const closeAboveSma = s.sma20 > 0 && s.close >= s.sma20;
+        const closeColor = s.sma20 > 0 ? (closeAboveSma ? 'text-emerald-300' : 'text-rose-300') : 'text-slate-200';
 
-        htmlParts.push(`
-          <tr class="stock-row" onclick="toggleRow('${item.code}')">
-            <td style="color:var(--blue);font-weight:700;">${isOpen ? "▼" : "▶"}</td>
-            <td style="font-family:monospace;">${item.code}</td>
-            <td><strong>${item.name}</strong></td>
-            <td>${statusBadge(v.status)}</td>
-            <td style="color:var(--muted);">${v.reason}</td>
-            <td>${fmtNum(v.close, 3)}</td>
-            <td class="${colorClass(v.pct_change)}">${fmtSigned(v.pct_change, 2, "%")}</td>
-            <td style="color:var(--blue);">${fmtNum(v.sma20, 3)}</td>
-            <td style="color:var(--amber);font-weight:600;">${fmtNum(v.sig_low, 3)}</td>
-            <td class="up">${fmtNum(v.plus_di, 2)}</td>
-            <td class="down">${fmtNum(v.minus_di, 2)}</td>
-            <td style="color:var(--amber);font-weight:600;">${fmtNum(v.adx, 2)}</td>
-            <td>${v.up_date}</td>
-            <td class="down">${v.last_down_date || "--"}</td>
-            <td>${fmtNum(v.up_price, 3)}</td>
-            <td class="${colorClass(v.pnl_pct)}">${fmtSigned(v.pnl_pct, 2, "%")}</td>
-            <td style="font-size:12px;color:var(--amber);max-width:220px;overflow:hidden;text-overflow:ellipsis;" title="${sigText}">${sigText}</td>
+        html += `
+          <tr id="row-${s.code}" class="hover:bg-slate-800/60 transition">
+            <td class="py-2.5 px-2.5 text-center">
+              <button onclick="toggleRowExpand('${s.code}')" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-xs cursor-pointer">
+                ${isExpanded ? '▾' : '▸'}
+              </button>
+            </td>
+            <td class="py-2.5 px-3 font-mono font-semibold text-indigo-300">${s.code}</td>
+            <td class="py-2.5 px-3 font-medium text-white whitespace-nowrap">${s.name}</td>
+            <td class="py-2.5 px-3">${getStatusBadgeHtml(s.status, s.rawStatusLabel)}</td>
+            <td class="py-2.5 px-3 text-slate-300 max-w-xs truncate" title="${s.reason}">${s.reason}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-semibold ${closeColor}">${fmtNum(s.close)}</td>
+            <td class="py-2.5 px-3 text-right">${fmtSignedPct(s.change_pct)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-300">${fmtNum(s.sma20)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-amber-300/90">${fmtNum(s.signal_low)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${fmtNum(s.plus_di, 1)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-rose-400">${fmtNum(s.minus_di, 1)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-semibold ${s.adx >= 25 ? 'text-sky-300' : 'text-slate-300'}">${fmtNum(s.adx, 1)}</td>
+            <td class="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">${s.turn_up_date}</td>
+            <td class="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">${s.turn_down_date}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-300">${fmtNum(s.turn_up_close)}</td>
+            <td class="py-2.5 px-3 text-right">${fmtSignedPct(s.pnl_pct)}</td>
+            <td class="py-2.5 px-3 text-amber-300 whitespace-nowrap">${s.recent_10d}</td>
           </tr>
-        `);
+        `;
 
-        if (isOpen) {
-          htmlParts.push(`
-            <tr>
-              <td colspan="17" style="padding:0;">${renderHistorySubtable(item, v)}</td>
+        if (isExpanded) {
+          const distSmaPct = s.sma20 > 0 ? (((s.close - s.sma20) / s.sma20) * 100).toFixed(2) + '%' : '--';
+          const distLowPct = s.signal_low > 0 ? (((s.close - s.signal_low) / s.signal_low) * 100).toFixed(2) + '%' : '--';
+          const diSpread = (s.plus_di - s.minus_di).toFixed(1);
+
+          html += `
+            <tr class="bg-slate-900/90">
+              <td colspan="17" class="p-4 border-b border-slate-700">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+                  <div class="lg:col-span-5 space-y-2 text-xs">
+                    <div class="text-sm font-bold text-white">${s.code} ${s.name} — 技術風控診斷</div>
+                    <div class="text-slate-300">完整觸發說明：<span class="text-slate-100">${s.reason}</span></div>
+                    <div class="grid grid-cols-3 gap-2 pt-1">
+                      <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
+                        <div class="text-slate-400">距 20 SMA 空間</div>
+                        <div class="font-mono font-bold text-sm mt-0.5 ${parseFloat(distSmaPct) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${distSmaPct}</div>
+                      </div>
+                      <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
+                        <div class="text-slate-400">距訊號燭最低</div>
+                        <div class="font-mono font-bold text-sm mt-0.5 ${parseFloat(distLowPct) >= 0 ? 'text-amber-300' : 'text-rose-400'}">${distLowPct}</div>
+                      </div>
+                      <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
+                        <div class="text-slate-400">+DI / -DI 淨差</div>
+                        <div class="font-mono font-bold text-sm mt-0.5 ${parseFloat(diSpread) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${diSpread > 0 ? '+' + diSpread : diSpread}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="lg:col-span-7 bg-slate-950/80 border border-slate-800 rounded-lg p-3 h-44">
+                    <canvas id="miniChart-${s.code}"></canvas>
+                  </div>
+                </div>
+              </td>
             </tr>
-          `);
+          `;
         }
-      }
-      tbody.innerHTML = htmlParts.join("");
+      });
+
+      tbody.innerHTML = html;
+
+      // 渲染已展開列的迷你圖表
+      filteredStocks.forEach(s => {
+        if (expandedCodes.has(s.code)) {
+          renderRowDetailChart(s);
+        }
+      });
     }
 
-    function toggleRow(code) {
+    function toggleRowExpand(code) {
       if (expandedCodes.has(code)) {
         expandedCodes.delete(code);
       } else {
@@ -827,101 +621,436 @@
       renderTable();
     }
 
-    function exportFilteredCsv() {
-      if (!currentFiltered.length) return;
-      const headers = ["code", "name", "status", "reason", "close", "pct_change", "sma20", "sig_low", "plus_di", "minus_di", "adx", "up_date", "last_down_date", "up_price", "pnl_pct", "signals_10d"];
-      const lines = [headers.join(",")];
-      for (const { item, v } of currentFiltered) {
-        const flat = {
-          code: item.code,
-          name: item.name,
-          status: v.status,
-          reason: v.reason,
-          close: v.close ?? "",
-          pct_change: v.pct_change ?? "",
-          sma20: v.sma20 ?? "",
-          sig_low: v.sig_low ?? "",
-          plus_di: v.plus_di ?? "",
-          minus_di: v.minus_di ?? "",
-          adx: v.adx ?? "",
-          up_date: v.up_date,
-          last_down_date: v.last_down_date || "--",
-          up_price: v.up_price ?? "",
-          pnl_pct: v.pnl_pct ?? "",
-          signals_10d: v.signals_10d || ""
-        };
-        const vals = headers.map(h => {
-          const val = String(flat[h]).replace(/"/g, '""');
-          return `"${val}"`;
+    function renderRowDetailChart(stock) {
+      const ctx = document.getElementById(`miniChart-${stock.code}`);
+      if (!ctx) return;
+
+      // 若 data.json 內含 history 陣列則繪製走勢折線，否則繪製關鍵價位風控對比長條圖
+      if (stock.history && stock.history.length > 1) {
+        const labels = stock.history.map(h => h.date || '');
+        const closes = stock.history.map(h => h.close);
+        const smas = stock.history.map(h => h.sma20);
+        rowMiniCharts[stock.code] = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              { label: '收市價', data: closes, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.15)', tension: 0.25, fill: true },
+              { label: '20 SMA', data: smas, borderColor: '#f59e0b', borderDash: [4, 4], tension: 0.25 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+            scales: {
+              x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } },
+              y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } }
+            }
+          }
         });
-        lines.push(vals.join(","));
+        return;
       }
-      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+
+      const items = [
+        { label: '轉升基準價', val: stock.turn_up_close, color: 'rgba(129, 140, 248, 0.85)' },
+        { label: '訊號燭最低 (止蝕參考)', val: stock.signal_low, color: 'rgba(251, 191, 36, 0.85)' },
+        { label: '20 SMA 均線', val: stock.sma20, color: 'rgba(56, 189, 248, 0.85)' },
+        { label: '最新收市價', val: stock.close, color: stock.close >= stock.sma20 ? 'rgba(52, 211, 153, 0.9)' : 'rgba(251, 113, 133, 0.9)' }
+      ].filter(i => i.val !== null && i.val > 0);
+
+      const vals = items.map(i => i.val);
+      const minVal = Math.min(...vals) * 0.97;
+
+      rowMiniCharts[stock.code] = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: items.map(i => i.label),
+          datasets: [{
+            label: '價位 (HKD)',
+            data: vals,
+            backgroundColor: items.map(i => i.color),
+            borderRadius: 6,
+            barThickness: 20
+          }]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            title: { display: true, text: '關鍵價位風控基準對比', color: '#cbd5e1', font: { size: 11 } }
+          },
+          scales: {
+            x: { min: Number(minVal.toFixed(2)), ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } },
+            y: { ticks: { color: '#e2e8f0', font: { size: 11 } }, grid: { display: false } }
+          }
+        }
+      });
+    }
+
+    // ==================== 4 大互動總覽圖表 ====================
+    function toggleChartsPanel() {
+      const sec = document.getElementById('chartsSection');
+      const btn = document.getElementById('toggleChartBtn');
+      const hidden = sec.classList.toggle('hidden');
+      btn.textContent = hidden ? '展開圖表分析' : '收合圖表分析';
+    }
+
+    function switchDistChartType(type) {
+      distChartType = type;
+      document.getElementById('btnDistDoughnut').className = type === 'doughnut'
+        ? 'px-2 py-1 rounded bg-indigo-600 text-white cursor-pointer'
+        : 'px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer';
+      document.getElementById('btnDistBar').className = type === 'bar'
+        ? 'px-2 py-1 rounded bg-indigo-600 text-white cursor-pointer'
+        : 'px-2 py-1 rounded text-slate-400 hover:text-white cursor-pointer';
+      renderStatusDistChart();
+    }
+
+    function switchRankMode(mode) {
+      rankChartMode = mode;
+      document.getElementById('btnRankPnl').className = mode === 'pnl'
+        ? 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer'
+        : 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
+      document.getElementById('btnRankDaily').className = mode === 'daily'
+        ? 'px-3 py-1 rounded bg-indigo-600 text-white font-medium cursor-pointer'
+        : 'px-3 py-1 rounded text-slate-400 hover:text-white font-medium cursor-pointer';
+      renderRankingChart();
+    }
+
+    function renderAllCharts() {
+      renderStatusDistChart();
+      renderDmiQuadrantChart();
+      renderAdxBucketChart();
+      renderRankingChart();
+    }
+
+    // 1. 趨勢狀態分佈圖
+    function renderStatusDistChart() {
+      const ctx = document.getElementById('statusDistChart');
+      if (!ctx) return;
+      if (statusDistChartInstance) statusDistChartInstance.destroy();
+
+      const statusKeys = ['TURN_UP', 'UPTREND', 'TURN_DOWN', 'NEUTRAL'];
+      const labels = ['今日轉升勢', '升勢維持中', '今日轉跌勢', '中性／觀望'];
+      const counts = statusKeys.map(k => rawStocks.filter(s => s.status === k).length);
+      const colors = ['#10b981', '#0ea5e9', '#f43f5e', '#64748b'];
+
+      statusDistChartInstance = new Chart(ctx, {
+        type: distChartType,
+        data: {
+          labels,
+          datasets: [{
+            data: counts,
+            backgroundColor: colors,
+            borderColor: '#0f172a',
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (_, elements) => {
+            if (elements.length > 0) {
+              const idx = elements[0].index;
+              setStatusFilter(statusKeys[idx]);
+            }
+          },
+          plugins: {
+            legend: {
+              display: distChartType === 'doughnut',
+              position: 'right',
+              labels: { color: '#cbd5e1', font: { size: 11 }, boxWidth: 12 }
+            }
+          },
+          scales: distChartType === 'bar' ? {
+            x: { ticks: { color: '#cbd5e1', font: { size: 11 } }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.4)' } }
+          } : {}
+        }
+      });
+    }
+
+    // 2. +DI vs -DI 動能象限氣泡圖
+    function renderDmiQuadrantChart() {
+      const ctx = document.getElementById('dmiQuadrantChart');
+      if (!ctx) return;
+      if (dmiQuadrantChartInstance) dmiQuadrantChartInstance.destroy();
+
+      const groups = {
+        TURN_UP: { label: '今日轉升勢', color: 'rgba(16, 185, 129, 0.85)', data: [] },
+        UPTREND: { label: '升勢維持中', color: 'rgba(14, 165, 233, 0.8)', data: [] },
+        TURN_DOWN: { label: '今日轉跌勢', color: 'rgba(244, 63, 94, 0.85)', data: [] },
+        NEUTRAL: { label: '中性／觀望', color: 'rgba(148, 163, 184, 0.55)', data: [] }
+      };
+
+      filteredStocks.slice(0, 150).forEach(s => {
+        const target = groups[s.status] || groups.NEUTRAL;
+        target.data.push({
+          x: s.minus_di,
+          y: s.plus_di,
+          r: Math.max(4, Math.min(16, (s.adx || 15) / 3)),
+          stock: s
+        });
+      });
+
+      const diagLinePlugin = {
+        id: 'diagLine',
+        beforeDatasetsDraw(chart) {
+          const { ctx, chartArea: { left, right, top, bottom }, scales: { x, y } } = chart;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+          ctx.setLineDash([5, 5]);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          const minV = Math.max(x.min, y.min);
+          const maxV = Math.min(x.max, y.max);
+          ctx.moveTo(x.getPixelForValue(minV), y.getPixelForValue(minV));
+          ctx.lineTo(x.getPixelForValue(maxV), y.getPixelForValue(maxV));
+          ctx.stroke();
+          ctx.restore();
+        }
+      };
+
+      dmiQuadrantChartInstance = new Chart(ctx, {
+        type: 'bubble',
+        data: {
+          datasets: Object.values(groups).map(g => ({
+            label: g.label,
+            data: g.data,
+            backgroundColor: g.color
+          }))
+        },
+        plugins: [diagLinePlugin],
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (_, elements) => {
+            if (elements.length > 0) {
+              const { datasetIndex, index } = elements[0];
+              const pt = dmiQuadrantChartInstance.data.datasets[datasetIndex].data[index];
+              if (pt && pt.stock) focusAndExpandStock(pt.stock.code);
+            }
+          },
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 10 } },
+            tooltip: {
+              callbacks: {
+                label: (context) => {
+                  const s = context.raw.stock;
+                  return `${s.code} ${s.name} | +DI: ${s.plus_di} / -DI: ${s.minus_di} | ADX: ${s.adx}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { title: { display: true, text: '-DI（空方動能）', color: '#94a3b8', font: { size: 10 } }, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } },
+            y: { title: { display: true, text: '+DI（多方動能）', color: '#94a3b8', font: { size: 10 } }, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } }
+          }
+        }
+      });
+    }
+
+    // 3. ADX 趨勢強度分層堆疊圖
+    function renderAdxBucketChart() {
+      const ctx = document.getElementById('adxBucketChart');
+      if (!ctx) return;
+      if (adxBucketChartInstance) adxBucketChartInstance.destroy();
+
+      const buckets = ['<15 盤整', '15-20 萌芽', '20-25 確認', '25-35 強勢', '≥35 極強'];
+      const getBucketIdx = (adx) => {
+        if (adx < 15) return 0;
+        if (adx < 20) return 1;
+        if (adx < 25) return 2;
+        if (adx < 35) return 3;
+        return 4;
+      };
+
+      const series = [
+        { key: 'TURN_UP', label: '今日轉升', color: '#10b981', counts: [0, 0, 0, 0, 0] },
+        { key: 'UPTREND', label: '升勢維持', color: '#0ea5e9', counts: [0, 0, 0, 0, 0] },
+        { key: 'TURN_DOWN', label: '今日轉跌', color: '#f43f5e', counts: [0, 0, 0, 0, 0] },
+        { key: 'NEUTRAL', label: '中性觀望', color: '#64748b', counts: [0, 0, 0, 0, 0] }
+      ];
+
+      filteredStocks.forEach(s => {
+        const bIdx = getBucketIdx(s.adx || 0);
+        const target = series.find(sr => sr.key === s.status) || series[3];
+        target.counts[bIdx]++;
+      });
+
+      adxBucketChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: buckets,
+          datasets: series.map(sr => ({
+            label: sr.label,
+            data: sr.counts,
+            backgroundColor: sr.color,
+            borderRadius: 3
+          }))
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 10 } }
+          },
+          scales: {
+            x: { stacked: true, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
+            y: { stacked: true, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } }
+          }
+        }
+      });
+    }
+
+    // 4. 盈虧% / 單日升跌% 排行榜
+    function renderRankingChart() {
+      const ctx = document.getElementById('rankingBarChart');
+      if (!ctx) return;
+      if (rankingBarChartInstance) rankingBarChartInstance.destroy();
+
+      const titleEl = document.getElementById('rankingChartTitle');
+      const subEl = document.getElementById('rankingChartSubtitle');
+
+      let items = [];
+      if (rankChartMode === 'pnl') {
+        titleEl.textContent = '升勢標的累計盈虧% 排行榜（Top 15）';
+        subEl.textContent = '統計「今日轉升勢」及「升勢維持中」且具轉升基準價之標的；點擊長條定位股票';
+        items = filteredStocks
+          .filter(s => (s.status === 'TURN_UP' || s.status === 'UPTREND') && s.pnl_pct !== null)
+          .sort((a, b) => b.pnl_pct - a.pnl_pct)
+          .slice(0, 15)
+          .map(s => ({ code: s.code, label: `${s.code} ${s.name}`, val: Number(s.pnl_pct.toFixed(2)) }));
+      } else {
+        titleEl.textContent = '目前篩選標的單日升跌% 波幅焦點（Top 15 絕對波幅）';
+        subEl.textContent = '按單日升跌幅度排序；點擊長條可展開該股技術診斷';
+        items = [...filteredStocks]
+          .sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))
+          .slice(0, 15)
+          .sort((a, b) => b.change_pct - a.change_pct)
+          .map(s => ({ code: s.code, label: `${s.code} ${s.name}`, val: Number(s.change_pct.toFixed(2)) }));
+      }
+
+      rankingBarChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: items.map(i => i.label),
+          datasets: [{
+            label: rankChartMode === 'pnl' ? '轉升累計盈虧%' : '單日升跌%',
+            data: items.map(i => i.val),
+            backgroundColor: items.map(i => i.val >= 0 ? 'rgba(16, 185, 129, 0.85)' : 'rgba(244, 63, 94, 0.85)'),
+            borderRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (_, elements) => {
+            if (elements.length > 0) {
+              const target = items[elements[0].index];
+              if (target) focusAndExpandStock(target.code);
+            }
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (c) => ` ${c.raw >= 0 ? '+' : ''}${c.raw}%`
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: '#cbd5e1', font: { size: 10 } }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8', font: { size: 10 }, callback: v => v + '%' }, grid: { color: 'rgba(51,65,85,0.35)' } }
+          }
+        }
+      });
+    }
+
+    function focusAndExpandStock(code) {
+      expandedCodes.add(code);
+      renderTable();
+      const row = document.getElementById(`row-${code}`);
+      if (row) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.classList.add('bg-indigo-900/40');
+        setTimeout(() => row.classList.remove('bg-indigo-900/40'), 1800);
+      }
+    }
+
+    // ==================== Modal 與 CSV 匯出 ====================
+    function openJsonModal() {
+      const m = document.getElementById('jsonModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeJsonModal() {
+      const m = document.getElementById('jsonModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function handleJsonFileUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        document.getElementById('jsonTextInput').value = ev.target.result;
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function applyPastedJson() {
+      const text = document.getElementById('jsonTextInput').value.trim();
+      if (!text) return;
+      try {
+        const parsed = JSON.parse(text);
+        loadPayloadIntoState(parsed, '自訂 JSON 檔案', 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40');
+        closeJsonModal();
+      } catch (err) {
+        alert('JSON 格式解析失敗，請檢查內容是否完整：\n' + err.message);
+      }
+    }
+
+    function exportCsv() {
+      const headers = ['代號', '名稱', '趨勢狀態', '說明／觸發原因', '收市價', '單日升跌%', '20 SMA', '訊號燭最低', '+DI', '-DI', 'ADX', '轉升日期', '最近轉跌日期', '轉升收市價', '盈虧%', '近10日訊號'];
+      const statusTextMap = { TURN_UP: '今日轉升勢', TURN_DOWN: '今日轉跌勢', UPTREND: '升勢維持中', NEUTRAL: '中性／觀望' };
+
+      const rows = filteredStocks.map(s => [
+        s.code,
+        s.name,
+        statusTextMap[s.status] || s.status,
+        s.reason,
+        s.close,
+        s.change_pct,
+        s.sma20,
+        s.signal_low ?? '',
+        s.plus_di,
+        s.minus_di,
+        s.adx,
+        s.turn_up_date,
+        s.turn_down_date,
+        s.turn_up_close ?? '',
+        s.pnl_pct !== null ? s.pnl_pct.toFixed(2) : '',
+        s.recent_10d
+      ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
+      const a = document.createElement('a');
       a.href = url;
-      a.download = `hk_dmi_v3_2_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `hk-ggt-dmi-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     }
 
-    function openJsonModal() {
-      document.getElementById("jsonModal").classList.add("open");
-    }
-
-    function closeJsonModal() {
-      document.getElementById("jsonModal").classList.remove("open");
-    }
-
-    function applyJsonPayload(json, sourceLabel = "自訂 data.json") {
-      document.getElementById("updatedAt").textContent = json.updated_at || "--";
-      document.getElementById("dataSourceBadge").textContent = sourceLabel;
-      allStocks = Array.isArray(json.data) ? json.data : (Array.isArray(json) ? json : []);
-      updateStats();
-      renderTable();
-    }
-
-    function applyPastedJson() {
-      const raw = document.getElementById("jsonPasteArea").value.trim();
-      if (!raw) return;
-      try {
-        const parsed = JSON.parse(raw);
-        applyJsonPayload(parsed, "自訂 data.json");
-        closeJsonModal();
-      } catch (err) {
-        alert("JSON 格式錯誤：" + err.message);
-      }
-    }
-
-    document.getElementById("jsonFileInput").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const parsed = JSON.parse(text);
-        applyJsonPayload(parsed, file.name);
-        closeJsonModal();
-      } catch (err) {
-        alert("讀取檔案失敗：" + err.message);
-      }
-    });
-
-    document.getElementById("searchInput").addEventListener("input", renderTable);
-    document.getElementById("aboveSma20Chk").addEventListener("change", renderTable);
-    document.getElementById("adxFilterChk").addEventListener("change", renderTable);
-
-    async function loadData() {
-      try {
-        const res = await fetch(`./data.json?t=${Date.now()}`);
-        const json = await res.json();
-        applyJsonPayload(json, "線上 data.json");
-      } catch (err) {
-        document.getElementById("mainTbody").innerHTML =
-          `<tr><td colspan="17" style="text-align:center;color:var(--red);padding:24px;">讀取 data.json 失敗：${err.message}（可點擊右上角「載入 data.json」手動匯入）</td></tr>`;
-      }
-    }
-
-    loadData();
+    // 啟動
+    window.addEventListener('DOMContentLoaded', initDashboard);
   </script>
 </body>
 </html>
